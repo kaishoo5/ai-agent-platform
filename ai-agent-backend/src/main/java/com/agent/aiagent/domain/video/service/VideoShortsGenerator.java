@@ -2,13 +2,20 @@ package com.agent.aiagent.domain.video.service;
 
 import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
+import com.agent.aiagent.domain.video.entity.VideoEditProject;
+import com.agent.aiagent.domain.video.entity.VideoEditVersion;
+import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
+import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,6 +29,25 @@ public class VideoShortsGenerator {
     private final VideoShortsSubtitleGenerator videoShortsSubtitleGenerator;
     private final VideoShortsClipGenerator videoShortsClipGenerator;
     private final VideoShortsTitleGenerator videoShortsTitleGenerator;
+    private final VideoEditProjectRepository videoEditProjectRepository;
+    private final VideoEditVersionRepository videoEditVersionRepository;
+    private final TransactionTemplate transactionTemplate;
+
+    private Path archiveSubtitle(Path subtitlePath, Path outputPath) {
+        if (subtitlePath == null || !Files.isRegularFile(subtitlePath)) {
+            return null;
+        }
+        String outputName = outputPath.getFileName().toString();
+        int dot = outputName.lastIndexOf('.');
+        String baseName = dot > 0 ? outputName.substring(0, dot) : outputName;
+        Path archived = outputPath.resolveSibling(baseName + ".ass").toAbsolutePath().normalize();
+        try {
+            Files.copy(subtitlePath, archived);
+            return archived;
+        } catch (IOException exception) {
+            throw new IllegalStateException("쇼츠 ASS 자막 보존에 실패했습니다: " + archived, exception);
+        }
+    }
 
     public Path generate(
             String fileId,
@@ -205,16 +231,58 @@ public class VideoShortsGenerator {
                                 generatedTitle
                         );
 
-                outputPaths.add(
-                        outputPath
-                );
+                // 원본 ASS는 finally에서 삭제되므로 MP4별 고유 경로에 보존한다.
+                Path archivedSubtitle = archiveSubtitle(subtitlePath, outputPath);
+                try {
+                    // 영상 생성이 성공한 후에만 편집 프로젝트와 최초 버전을 저장한다.
+                    // 두 INSERT는 하나의 트랜잭션으로 처리한다.
+                    VideoEditProject editProject = transactionTemplate.execute(status -> {
+                        VideoEditProject project = videoEditProjectRepository.saveAndFlush(
+                                new VideoEditProject(chatFile.getRoomId(), fileId)
+                        );
+                        videoEditVersionRepository.saveAndFlush(
+                                new VideoEditVersion(
+                                        project.getId(),
+                                        1,
+                                        outputPath.toAbsolutePath().normalize().toString(),
+                                        adjustedSegment.startMillis(),
+                                        adjustedSegment.endMillis(),
+                                        generatedTitle,
+                                        archivedSubtitle == null ? null : archivedSubtitle.toString()
+                                )
+                        );
+                        return project;
+                    });
 
-                log.info(
-                        "AI 쇼츠 개별 영상 생성 완료. fileId={}, currentIndex={}, outputPath={}",
-                        fileId,
-                        index + 1,
-                        outputPath
-                );
+                    if (editProject == null) {
+                        throw new IllegalStateException("영상 편집 프로젝트 저장에 실패했습니다.");
+                    }
+
+                    log.info(
+                            "쇼츠 편집 프로젝트 최초 버전 저장 완료. projectId={}, sourceFileId={}, outputPath={}",
+                            editProject.getId(), fileId, outputPath
+                    );
+
+                    outputPaths.add(
+                            outputPath
+                    );
+
+                    log.info(
+                            "AI 쇼츠 개별 영상 생성 완료. fileId={}, currentIndex={}, outputPath={}",
+                            fileId,
+                            index + 1,
+                            outputPath
+                    );
+                } catch (RuntimeException exception) {
+                    if (archivedSubtitle != null) {
+                        try {
+                            Files.deleteIfExists(archivedSubtitle);
+                        } catch (IOException cleanupException) {
+                            log.warn("ASS 보존 파일 정리 실패. path={}", archivedSubtitle, cleanupException);
+                        }
+                    }
+                    throw exception;
+                }
             } finally {
                 videoShortsSubtitleGenerator.cleanup(
                         subtitlePath

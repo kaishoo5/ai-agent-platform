@@ -98,7 +98,11 @@ public class ModelSettingsService {
                 );
             }
 
-            if (!geminiModel.equals(modelName)) {
+            if (!geminiModel.equals(modelName)
+                    && !"gemini-3.8-flash".equals(modelName)
+                    && !"gemini-4-hydrogen".equals(modelName)
+                    && !"gemini-4-argon".equals(modelName)
+                    && !"gemini-4-carbon`".equals(modelName)) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
                         "지원하지 않는 Gemini 모델입니다: " + modelName

@@ -6,8 +6,11 @@ import com.agent.aiagent.domain.file.service.ChatFileAnalysisExecutor;
 import com.agent.aiagent.domain.file.service.ChatFileService;
 import com.agent.aiagent.domain.file.service.FileAnalysisProgressService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -43,6 +46,28 @@ public class ChatFileController {
         return chatFileService.findAllByRoomId(
                 roomId
         );
+    }
+
+    @GetMapping("/{fileId}/stream")
+    public ResponseEntity<Resource> streamVideo(
+            @PathVariable String fileId,
+            @RequestParam String roomId
+    ) {
+        Resource resource =
+                chatFileService.getOriginalVideo(
+                        roomId,
+                        fileId
+                );
+
+        MediaType mediaType =
+                MediaTypeFactory
+                        .getMediaType(resource)
+                        .orElse(MediaType.APPLICATION_OCTET_STREAM);
+
+        return ResponseEntity
+                .ok()
+                .contentType(mediaType)
+                .body(resource);
     }
 
     @GetMapping(

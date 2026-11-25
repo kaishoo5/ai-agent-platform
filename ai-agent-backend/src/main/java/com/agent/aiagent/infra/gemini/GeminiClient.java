@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 public class GeminiClient {
 
     private static final Duration REQUEST_TIMEOUT =
-            Duration.ofSeconds(60);
+            Duration.ofSeconds(180);
 
     private static final Duration VIDEO_ANALYSIS_TIMEOUT = Duration.ofMinutes(10);
     private static final int MAX_RATE_LIMIT_RETRIES = 2;
@@ -85,7 +85,16 @@ public class GeminiClient {
             List<ChatModelMessage> messages,
             List<ChatModelTool> tools
     ) {
-        return executeGenerateContent(createRequestBody(messages, tools));
+        return generateContent(messages, tools, model);
+    }
+
+    public JsonNode generateContent(
+            List<ChatModelMessage> messages,
+            List<ChatModelTool> tools,
+            String selectedModel
+    ) {
+        return executeGenerateContent(createRequestBody(messages, tools),
+                REQUEST_TIMEOUT, true, selectedModel);
     }
 
     /** Gemini Files API에서 받은 URI를 사용하여 MP4 내용을 분석한다. */
@@ -157,6 +166,14 @@ public class GeminiClient {
             List<ChatModelMessage> messages,
             List<ChatModelTool> tools
     ) {
+        return streamGenerateContent(messages, tools, model);
+    }
+
+    public Flux<JsonNode> streamGenerateContent(
+            List<ChatModelMessage> messages,
+            List<ChatModelTool> tools,
+            String selectedModel
+    ) {
         return Flux.defer(() -> {
             Map<String, Object> requestBody = createRequestBody(messages, tools);
 
@@ -167,10 +184,10 @@ public class GeminiClient {
             }
 
             log.info("Gemini 스트리밍 API 호출 시작. model={}, toolsEnabled={}",
-                    model, requestBody.containsKey("tools"));
+                    selectedModel, requestBody.containsKey("tools"));
 
             return webClient.post()
-                    .uri("/v1beta/models/{model}:streamGenerateContent?alt=sse", model)
+                    .uri("/v1beta/models/{model}:streamGenerateContent?alt=sse", selectedModel)
                     .header("x-goog-api-key", apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.TEXT_EVENT_STREAM)
@@ -195,7 +212,7 @@ public class GeminiClient {
                         return objectMapper.readTree(data);
                     })
                     .timeout(REQUEST_TIMEOUT)
-                    .doOnComplete(() -> log.info("Gemini 스트리밍 API 완료. model={}", model))
+                    .doOnComplete(() -> log.info("Gemini 스트리밍 API 완료. model={}", selectedModel))
                     .doOnError(error -> log.error("Gemini 스트리밍 API 오류. model={}", model, error));
         });
     }
@@ -432,6 +449,15 @@ public class GeminiClient {
             Duration timeout,
             boolean retryOnRateLimit
     ) {
+        return executeGenerateContent(requestBody, timeout, retryOnRateLimit, model);
+    }
+
+    private JsonNode executeGenerateContent(
+            Map<String, Object> requestBody,
+            Duration timeout,
+            boolean retryOnRateLimit,
+            String selectedModel
+    ) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("GEMINI_API_KEY 환경변수가 설정되지 않았습니다.");
         }
@@ -440,16 +466,16 @@ public class GeminiClient {
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                return executeGenerateContentOnce(requestBody, timeout);
+                return executeGenerateContentOnce(requestBody, timeout, selectedModel);
             } catch (GeminiRateLimitException e) {
                 if (attempt >= maxAttempts) {
-                    log.warn("Gemini 호출 제한으로 최종 실패. model={}, attempts={}", model, attempt);
+                    log.warn("Gemini 호출 제한으로 최종 실패. model={}, attempts={}", selectedModel, attempt);
                     throw e;
                 }
 
                 long delaySeconds = e.retryDelaySeconds();
                 log.warn("Gemini 429 호출 제한. model={}, attempt={}/{}, retryAfter={}s",
-                        model, attempt, maxAttempts, delaySeconds);
+                        selectedModel, attempt, maxAttempts, delaySeconds);
 
                 try {
                     Thread.sleep(Duration.ofSeconds(delaySeconds));
@@ -465,14 +491,15 @@ public class GeminiClient {
 
     private JsonNode executeGenerateContentOnce(
             Map<String, Object> requestBody,
-            Duration timeout
+            Duration timeout,
+            String selectedModel
     ) {
         log.info("Gemini API 호출 시작. model={}, toolsEnabled={}",
-                model, requestBody.containsKey("tools"));
+                selectedModel, requestBody.containsKey("tools"));
 
         try {
             String responseBody = webClient.post()
-                    .uri("/v1beta/models/{model}:generateContent", model)
+                    .uri("/v1beta/models/{model}:generateContent", selectedModel)
                     .header("x-goog-api-key", apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
@@ -503,7 +530,7 @@ public class GeminiClient {
             JsonNode result = objectMapper.readTree(responseBody);
             JsonNode usage = result.path("usageMetadata");
             log.info("Gemini API 호출 완료. model={}, promptTokens={}, outputTokens={}, totalTokens={}",
-                    model,
+                    selectedModel,
                     usage.path("promptTokenCount").asInt(0),
                     usage.path("candidatesTokenCount").asInt(0),
                     usage.path("totalTokenCount").asInt(0));

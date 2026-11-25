@@ -57,7 +57,11 @@ public class RuntimeSettingsService {
                 installedModels == null ? "DOWN" : "UP";
 
         List<String> geminiModels = List.of(
-                "gemini:" + geminiModel
+                "gemini:" + geminiModel,
+                "gemini:gemini-3.8-flash",
+                "gemini:gemini-4-hydrogen",
+                "gemini:gemini-4-argon",
+                "gemini:gemini-4-carbon"
         );
 
         return new RuntimeSettingsResponse(

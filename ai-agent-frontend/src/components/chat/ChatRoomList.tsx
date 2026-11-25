@@ -106,6 +106,11 @@ function ChatRoomList({
     const handleCreateRoom = async (): Promise<void> => {
         try {
             await createRoom();
+
+            window.dispatchEvent(
+                new Event("chat:new-room"),
+            );
+
             navigate("/");
             onRoomSelected?.();
         } catch (error) {

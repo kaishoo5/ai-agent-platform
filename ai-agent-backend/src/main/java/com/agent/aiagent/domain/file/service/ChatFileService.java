@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -441,5 +443,45 @@ public class ChatFileService {
                     }
                 })
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Resource getOriginalVideo(
+            String roomId,
+            String fileId
+    ) {
+        validateRoomId(roomId);
+
+        ChatFile chatFile =
+                chatFileRepository
+                        .findByIdAndRoomId(fileId, roomId)
+                        .orElseThrow(() ->
+                                new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND,
+                                        "영상 파일을 찾을 수 없습니다."
+                                )
+                        );
+
+        if (!isVideo(chatFile.getExtension())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "영상 파일이 아닙니다."
+            );
+        }
+
+        Path storedPath =
+                Path.of(chatFile.getStoredPath())
+                        .toAbsolutePath()
+                        .normalize();
+
+        if (!Files.isRegularFile(storedPath)
+                || !Files.isReadable(storedPath)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "저장된 영상 파일을 찾을 수 없습니다."
+            );
+        }
+
+        return new FileSystemResource(storedPath);
     }
 }

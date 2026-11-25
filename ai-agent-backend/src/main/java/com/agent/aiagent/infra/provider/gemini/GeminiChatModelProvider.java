@@ -1,6 +1,8 @@
 package com.agent.aiagent.infra.provider.gemini;
 
 import com.agent.aiagent.infra.gemini.GeminiClient;
+import com.agent.aiagent.settings.service.ModelSettingsService;
+import com.agent.aiagent.provider.chat.ModelProviderType;
 import com.agent.aiagent.provider.chat.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -19,13 +21,16 @@ public class GeminiChatModelProvider implements ChatModelProvider {
 
     private final GeminiClient geminiClient;
     private final ObjectMapper objectMapper;
+    private final ModelSettingsService modelSettingsService;
 
     public GeminiChatModelProvider(
             GeminiClient geminiClient,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ModelSettingsService modelSettingsService
     ) {
         this.geminiClient = geminiClient;
         this.objectMapper = objectMapper;
+        this.modelSettingsService = modelSettingsService;
     }
 
     @Override
@@ -36,7 +41,8 @@ public class GeminiChatModelProvider implements ChatModelProvider {
 
         JsonNode response = geminiClient.generateContent(
                 request.messages(),
-                request.tools()
+                request.tools(),
+                resolveSelectedModel(request)
         );
 
         JsonNode candidates =
@@ -117,7 +123,8 @@ public class GeminiChatModelProvider implements ChatModelProvider {
 
             return geminiClient.streamGenerateContent(
                             request.messages(),
-                            request.tools()
+                            request.tools(),
+                            resolveSelectedModel(request)
                     )
                     .map(this::toStreamingResponse)
                     .filter(response ->
@@ -224,6 +231,14 @@ public class GeminiChatModelProvider implements ChatModelProvider {
                 arguments,
                 thoughtSignature
         );
+    }
+
+    private String resolveSelectedModel(ChatModelRequest request) {
+        String modelId = switch (request.modelType()) {
+            case TEXT -> modelSettingsService.getTextModel();
+            case VISION -> modelSettingsService.getVisionModel();
+        };
+        return ModelProviderType.resolveModelName(modelId);
     }
 
     private void validateRequest(

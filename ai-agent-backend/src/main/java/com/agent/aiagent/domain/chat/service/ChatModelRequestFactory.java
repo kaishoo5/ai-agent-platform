@@ -83,7 +83,10 @@ public class ChatModelRequestFactory {
                         attachmentContext.documentFileIds()
                 );
 
-        String videoToolName = detectVideoGenerationTool(request, attachmentContext.documentFileIds());
+        String videoToolName = detectVideoEditTool(request);
+        if (videoToolName == null) {
+            videoToolName = detectVideoGenerationTool(request, attachmentContext.documentFileIds());
+        }
 
         final String selectedVideoToolName = videoToolName;
 
@@ -126,21 +129,57 @@ public class ChatModelRequestFactory {
         );
 
         if (videoToolName != null && tools.isEmpty()) {
-            log.warn("영상 생성 도구를 찾지 못했습니다. toolName={}", videoToolName);
+            log.warn("영상 도구를 찾지 못했습니다. toolName={}", videoToolName);
             videoToolName = null;
         }
 
         if (videoToolName != null) {
             List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
-            directedMessages.add(new ChatModelMessage("system", """
-                    [현재 요청의 영상 생성 실행]
-                    사용자가 첨부한 영상으로 결과 영상을 만들어 달라고 명확히 요청했습니다.
-                    지금 제공된 영상 생성 도구를 호출하세요. 도구 호출 없이 생성 불가능하다고 답하지 마세요.
-                    episodeFileIds/fileId는 현재 첨부파일 컨텍스트에 있는 실제 ID만 사용하세요.
-                    이전 대화 요약이나 메모리에 나온 영상 파일명은 이번 실행 결과가 아닙니다.
-                    실제 도구 결과를 확인하기 전에는 성공했다고 답하지 마세요.
-                    모드, 길이, 회차 순서, 쇼츠 개수 등은 현재 사용자 요청을 우선하세요.
-                    """));
+            if ("video_edit".equals(videoToolName)) {
+                directedMessages.add(new ChatModelMessage("system", """
+                        [현재 요청의 기존 쇼츠 편집]
+                        사용자는 이 채팅방에서 이미 생성한 쇼츠를 수정하려고 합니다.
+                        video_edit 도구를 사용하세요. 새 쇼츠 생성 도구를 사용하지 마세요.
+                        '첫 번째/두 번째 쇼츠'는 targetIndex=1/2, '방금 만든/최근 쇼츠'는 target=latest입니다.
+                        projectId를 추측하거나 만들어내지 마세요. 채팅방 ID는 실행 컨텍스트에서 전달됩니다.
+                        제목 변경은 action=change_title과 title, 앞/뒤 자르기는 action=trim_edges와
+                        trimStartSeconds/trimEndSeconds를 사용하세요. 시간 단위는 초입니다.
+                        '방금 자른 거 취소', '되돌려'는 action=undo, target=latest입니다.
+                        '편집 이력', '버전 목록'은 action=history, target=latest입니다.
+                        '3번 버전으로 복원'은 action=restore_version, versionNumber=3, target=latest입니다.
+                        자막 색상/글자 크기/위치/테두리 변경은 action=subtitle_style입니다.
+                        subtitleColor는 yellow/red/white/blue/green/black/cyan/magenta 또는 #RRGGBB,
+                        subtitleFontSize는 8~200 정수, subtitlePosition은 top/middle/bottom,
+                        subtitleOutlineWidth는 0~20 숫자를 사용하세요.
+                        사용자가 지정하지 않은 스타일 속성은 전달하지 마세요.
+                        자막 문구 교체는 action=subtitle_replace, subtitleOldText=기존 문구,
+                        subtitleNewText=새 문구입니다. 자막 한 줄 삭제는 action=subtitle_delete와
+                        subtitleOldText=삭제할 자막 전체 문장입니다. 기존 문구를 추측하지 마세요.
+                        자막 시간 이동은 action=subtitle_shift, subtitleOffsetSeconds=초 단위 숫자입니다.
+                        '0.5초 늦춰'는 +0.5, '0.3초 앞당겨'는 -0.3으로 지정하세요.
+                        특정 자막 하나만 수정하려면 action=subtitle_selective를 사용하세요.
+                        '세 번째 자막'은 subtitleIndex=3, '10초에 나오는 자막'은 subtitleAtSeconds=10입니다.
+                        subtitleIndex와 subtitleAtSeconds는 둘 중 하나만 전달하세요.
+                        특정 자막을 늦추거나 앞당길 때 subtitleOffsetSeconds를 함께 전달하세요(늦추기 양수, 앞당기기 음수).
+                        특정 자막 색상은 subtitleColor, 크기는 subtitleFontSize를 함께 전달하세요.
+                        '전체 자막' 변경에는 기존 subtitle_shift 또는 subtitle_style을 사용하세요.
+                        영상 길이는 바꾸지 않고 자막 시간만 변경합니다.
+                        자막 내용 변경은 기존 ASS를 수정하며 Whisper를 재실행하지 않습니다.
+                        버전 복원은 기존 파일을 재사용하고 새 버전을 추가합니다.
+                        새 제목이나 잘라낼 시간 등 필수 정보가 없으면 도구를 호출하지 말고 사용자에게 물어보세요.
+                        도구 결과가 성공하기 전에는 편집이 완료됐다고 답하지 마세요.
+                        """));
+            } else {
+                directedMessages.add(new ChatModelMessage("system", """
+                        [현재 요청의 영상 생성 실행]
+                        사용자가 첨부한 영상으로 결과 영상을 만들어 달라고 명확히 요청했습니다.
+                        지금 제공된 영상 생성 도구를 호출하세요. 도구 호출 없이 생성 불가능하다고 답하지 마세요.
+                        episodeFileIds/fileId는 현재 첨부파일 컨텍스트에 있는 실제 ID만 사용하세요.
+                        이전 대화 요약이나 메모리에 나온 영상 파일명은 이번 실행 결과가 아닙니다.
+                        실제 도구 결과를 확인하기 전에는 성공했다고 답하지 마세요.
+                        모드, 길이, 회차 순서, 쇼츠 개수 등은 현재 사용자 요청을 우선하세요.
+                        """));
+            }
             messages = List.copyOf(directedMessages);
         }
 
@@ -156,6 +195,69 @@ public class ChatModelRequestFactory {
                 messageContext.sources(),
                 attachmentContext.documentFileIds()
         );
+    }
+
+    private String detectVideoEditTool(ChatRequest request) {
+        if (request == null || request.getMessages() == null) {
+            return null;
+        }
+        String question = request.getMessages().stream()
+                .filter(message -> message != null && "user".equalsIgnoreCase(message.getRole()))
+                .reduce((first, second) -> second)
+                .map(message -> message.getContent())
+                .orElse("");
+        if (question == null || question.isBlank()) {
+            return null;
+        }
+        String normalized = question.toLowerCase(Locale.ROOT);
+        boolean historyOrUndo = normalized.contains("되돌") || normalized.contains("취소")
+                || normalized.contains("복원") || normalized.contains("이력")
+                || normalized.contains("버전 목록") || normalized.contains("버전으로");
+        if (historyOrUndo && (normalized.contains("쇼츠") || normalized.contains("영상")
+                || normalized.contains("편집") || normalized.contains("버전")
+                || normalized.contains("방금") || normalized.contains("자른")
+                || normalized.contains("제목"))) {
+            return "video_edit";
+        }
+        boolean subtitleTiming = (normalized.contains("자막") || normalized.contains("subtitle"))
+                && (normalized.contains("늦춰") || normalized.contains("앞당")
+                || normalized.contains("싱크") || normalized.contains("타이밍")
+                || normalized.contains("밀어") || normalized.contains("당겨")
+                || normalized.contains("지연"));
+        if (subtitleTiming) return "video_edit";
+        boolean subtitleTextEdit = (normalized.contains("자막") || normalized.contains("subtitle"))
+                && (normalized.contains("바꿔") || normalized.contains("교체")
+                || normalized.contains("수정") || normalized.contains("삭제")
+                || normalized.contains("지워") || normalized.contains("고쳐")
+                || normalized.contains("오타"));
+        if (subtitleTextEdit) return "video_edit";
+        boolean subtitleStyle = (normalized.contains("자막") || normalized.contains("subtitle"))
+                && (normalized.contains("색") || normalized.contains("글씨")
+                || normalized.contains("크기") || normalized.contains("위치")
+                || normalized.contains("테두리") || normalized.contains("폰트")
+                || normalized.contains("노란") || normalized.contains("빨간")
+                || normalized.contains("파란") || normalized.contains("하얀")
+                || normalized.contains("아래") || normalized.contains("위로"))
+                && (normalized.contains("바꿔") || normalized.contains("변경")
+                || normalized.contains("수정") || normalized.contains("키워")
+                || normalized.contains("줄여") || normalized.contains("넣어")
+                || normalized.contains("해줘") || normalized.contains("옮겨"));
+        if (subtitleStyle) return "video_edit";
+        boolean editAction = normalized.contains("바꿔") || normalized.contains("변경")
+                || normalized.contains("수정") || normalized.contains("잘라")
+                || normalized.contains("자르") || normalized.contains("줄여")
+                || normalized.contains("trim") || normalized.contains("rename")
+                || normalized.contains("change title");
+        boolean editTarget = normalized.contains("쇼츠") || normalized.contains("shorts")
+                || normalized.contains("short-form") || normalized.contains("이 영상")
+                || normalized.contains("이 동영상") || normalized.contains("방금 만든")
+                || normalized.contains("첫 번째") || normalized.contains("두 번째")
+                || normalized.contains("세 번째") || normalized.contains("최근 영상");
+        boolean editDetail = normalized.contains("제목") || normalized.contains("앞부분")
+                || normalized.contains("뒷부분") || normalized.contains("마지막")
+                || normalized.contains("시작") || normalized.contains("끝부분")
+                || normalized.contains("초") || normalized.contains("trim");
+        return editAction && editTarget && editDetail ? "video_edit" : null;
     }
 
     private String detectVideoGenerationTool(ChatRequest request, List<String> fileIds) {

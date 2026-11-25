@@ -12,6 +12,7 @@ import {cancelChatFileAnalysis, streamFileAnalysisProgress, uploadChatFile,} fro
 import {streamChat} from "../../services/chatStreamService";
 import {useChatStore} from "../../store/chatStore";
 import type {ChatMessage} from "../../types/chat";
+import ChatVideoPlayer from "./ChatVideoPlayer";
 
 const MAX_FILE_COUNT = 5;
 
@@ -293,6 +294,13 @@ function ChatInput() {
         (state) => state.clearMessageExecutionSteps,
     );
 
+    const [playingVideo, setPlayingVideo] =
+        useState<{
+            roomId: string;
+            fileId: string;
+            fileName: string;
+        } | null>(null);
+
     useEffect(() => {
         if (isGenerating) {
             return;
@@ -348,6 +356,32 @@ function ChatInput() {
                 "chat:prompt-suggestion",
                 handlePromptSuggestion,
             );
+        };
+    }, []);
+
+    useEffect(() => {
+        const handleNewChat = () => {
+            setInput("");
+            setSelectedFiles([]);
+            setFileError(null);
+            setIsDraggingFile(false);
+            setDeletingFileIds(new Set());
+
+            dragDepthRef.current = 0;
+
+            if (fileInputRef.current) {
+                fileInputRef.current.value = "";
+            }
+
+            if (inputRef.current) {
+                inputRef.current.style.height = "auto";
+            }
+        };
+
+        window.addEventListener("chat:new-room", handleNewChat);
+
+        return () => {
+            window.removeEventListener("chat:new-room", handleNewChat);
         };
     }, []);
 
@@ -996,6 +1030,19 @@ function ChatInput() {
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
         >
+            {playingVideo
+                && playingVideo.roomId === activeRoomId
+                && (
+                    <ChatVideoPlayer
+                        roomId={playingVideo.roomId}
+                        fileId={playingVideo.fileId}
+                        fileName={playingVideo.fileName}
+                        onClose={() => {
+                            setPlayingVideo(null);
+                        }}
+                    />
+                )}
+
             <input
                 ref={fileInputRef}
                 type="file"
@@ -1061,6 +1108,39 @@ function ChatInput() {
                                                 )}
                                             </span>
                                         </div>
+
+                                        {VIDEO_EXTENSIONS.has(
+                                            file.extension.toLowerCase(),
+                                        ) && (
+                                            <button
+                                                type="button"
+                                                className="composer-file-play"
+                                                title="원본 영상 재생"
+                                                aria-label={`${file.originalName} 재생`}
+                                                disabled={isDeleting}
+                                                onClick={() => {
+                                                    if (!activeRoomId) {
+                                                        return;
+                                                    }
+
+                                                    setPlayingVideo({
+                                                        roomId: activeRoomId,
+                                                        fileId: file.id,
+                                                        fileName: file.originalName,
+                                                    });
+                                                }}
+                                            >
+                                                <svg
+                                                    width="16"
+                                                    height="16"
+                                                    viewBox="0 0 24 24"
+                                                    fill="currentColor"
+                                                    aria-hidden="true"
+                                                >
+                                                    <path d="M8 5v14l11-7z"/>
+                                                </svg>
+                                            </button>
+                                        )}
 
                                         <button
                                             type="button"

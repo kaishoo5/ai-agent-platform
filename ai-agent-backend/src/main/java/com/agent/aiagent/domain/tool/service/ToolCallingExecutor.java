@@ -7,6 +7,8 @@ import com.agent.aiagent.domain.rag.model.ChatSource;
 import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.video.model.VideoResult;
+import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
+import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.service.VideoSummaryFileService;
 import com.agent.aiagent.provider.chat.*;
 import com.agent.aiagent.settings.service.ModelSettingsService;
@@ -38,6 +40,9 @@ public class ToolCallingExecutor {
     private static final String VIDEO_SHORTS_GENERATE_TOOL_NAME =
             "video_shorts_generate";
 
+    private static final String VIDEO_EDIT_TOOL_NAME =
+            "video_edit";
+
     private static final String ATTACHMENT_PROJECT_STRUCTURE_TOOL_NAME =
             "attachment_project_structure";
 
@@ -65,6 +70,8 @@ public class ToolCallingExecutor {
     private final ChatStreamingExecutor chatStreamingExecutor;
     private final VideoSummaryFileService videoSummaryFileService;
     private final ModelSettingsService modelSettingsService;
+    private final VideoEditProjectRepository videoEditProjectRepository;
+    private final VideoEditVersionRepository videoEditVersionRepository;
 
     public SseEmitter execute(
             ChatRequest request,
@@ -808,6 +815,12 @@ public class ToolCallingExecutor {
                             )
                     );
                 }
+                if (VIDEO_EDIT_TOOL_NAME.equals(toolCall.name())) {
+                    VideoResult editedVideo = createVideoEditResult(toolResult);
+                    if (editedVideo != null) {
+                        videoResults.add(editedVideo);
+                    }
+                }
             }
 
             /*
@@ -839,7 +852,9 @@ public class ToolCallingExecutor {
                 return chatStreamingExecutor.executeCompletedResponse(
                         emitter,
                         request,
-                        createVideoCompletionMessage(videoResults),
+                        wasToolExecutedSuccessfully(response.toolCalls(), toolResults, VIDEO_EDIT_TOOL_NAME)
+                                ? "영상 편집이 완료되었습니다. 수정된 영상을 확인해 주세요."
+                                : createVideoCompletionMessage(videoResults),
                         videoResults,
                         safeSources
                 );
@@ -1734,7 +1749,8 @@ public class ToolCallingExecutor {
     private boolean isVideoGenerationTool(String toolName) {
         return VIDEO_SUMMARY_GENERATE_TOOL_NAME.equals(toolName)
                 || DRAMA_SUMMARY_GENERATE_TOOL_NAME.equals(toolName)
-                || VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(toolName);
+                || VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(toolName)
+                || VIDEO_EDIT_TOOL_NAME.equals(toolName);
     }
 
     private String createVideoCompletionMessage(List<VideoResult> videoResults) {
@@ -2876,6 +2892,47 @@ public class ToolCallingExecutor {
                 downloadUrl,
                 "SUMMARY"
         );
+    }
+
+    /** 편집 결과는 원본 fileId로 스트리밍하고, 실제 길이는 DB 최신 버전에서 조회한다. */
+    private VideoResult createVideoEditResult(ToolResult toolResult) {
+        if (toolResult == null || !toolResult.success() || toolResult.metadata() == null) {
+            return null;
+        }
+        String projectId = getStringArgument(toolResult.metadata(), "projectId");
+        String outputFileName = getStringArgument(toolResult.metadata(), "outputFileName");
+        if (projectId == null || outputFileName == null) {
+            log.warn("영상 편집 결과 필수 metadata 누락. metadata={}", toolResult.metadata());
+            return null;
+        }
+
+        var project = videoEditProjectRepository.findById(projectId).orElse(null);
+        var version = videoEditVersionRepository
+                .findFirstByProjectIdOrderByVersionNumberDesc(projectId).orElse(null);
+        if (project == null || version == null) {
+            log.warn("영상 편집 결과 DB 조회 실패. projectId={}", projectId);
+            return null;
+        }
+
+        // Tool 결과 파일명이 최신 버전과 동일한지 확인한다.
+        String storedFileName = java.nio.file.Path.of(version.getOutputPath())
+                .getFileName().toString();
+        if (!storedFileName.equals(outputFileName)) {
+            log.warn("영상 편집 결과 파일 불일치. projectId={}, expected={}, actual={}",
+                    projectId, storedFileName, outputFileName);
+            return null;
+        }
+
+        String sourceFileId = project.getSourceFileId();
+        String encodedFileName = UriUtils.encodePathSegment(outputFileName, StandardCharsets.UTF_8);
+        String streamUrl = "/api/videos/shorts/" + sourceFileId + "/" + encodedFileName;
+        long durationSeconds = Math.max(1L,
+                Math.round((version.getEndMillis() - version.getStartMillis()) / 1000.0));
+
+        log.info("영상 편집 결과 생성 완료. projectId={}, version={}, sourceFileId={}, fileName={}",
+                projectId, version.getVersionNumber(), sourceFileId, outputFileName);
+        return new VideoResult(sourceFileId, outputFileName, durationSeconds,
+                streamUrl, streamUrl + "?download=true", "SHORTS");
     }
 
     private List<VideoResult> createVideoShortsResults(
