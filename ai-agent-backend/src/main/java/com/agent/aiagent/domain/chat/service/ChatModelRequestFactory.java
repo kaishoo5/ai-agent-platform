@@ -60,10 +60,16 @@ public class ChatModelRequestFactory {
             ChatRequest request,
             AgentProgressReporter progressReporter
     ) {
+        boolean fontListRequest =
+                detectVideoFontListRequest(request);
+
         ChatAttachmentContext attachmentContext =
-                chatAttachmentContextFactory.create(
-                        request
-                );
+                fontListRequest
+                        ? new ChatAttachmentContext(
+                        List.of(),
+                        List.of()
+                )
+                        : chatAttachmentContextFactory.create(request);
 
         ChatMessageContext messageContext =
                 chatMessageContextFactory.createContext(
@@ -84,7 +90,9 @@ public class ChatModelRequestFactory {
                 );
 
         String videoToolName =
-                detectGifShortsGenerationTool(
+                fontListRequest
+                        ? "video_font_list"
+                        : detectGifShortsGenerationTool(
                         request,
                         attachmentContext.documentFileIds()
                 );
@@ -147,7 +155,31 @@ public class ChatModelRequestFactory {
 
         if (videoToolName != null) {
             List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
-            if ("video_edit".equals(videoToolName)) {
+            if ("video_font_list".equals(videoToolName)) {
+
+                directedMessages.add(
+                        new ChatModelMessage(
+                                "system",
+                                """
+                                [현재 요청의 영상 폰트 목록 조회]
+            
+                                사용자는 영상 제목 및 자막에 사용할 수 있는
+                                폰트 목록을 조회하려고 합니다.
+            
+                                반드시 video_font_list 도구를 호출하세요.
+            
+                                도구가 반환한 실제 폰트 정보만 사용하세요.
+                                존재하지 않는 폰트를 임의로 생성하지 마세요.
+            
+                                동일한 폰트 패밀리는 하나로 묶고,
+                                사용 가능한 굵기를 구분해서 설명하세요.
+            
+                                영상 생성이나 기존 영상 편집은 수행하지 마세요.
+                                """
+                        )
+                );
+
+            } else if ("video_edit".equals(videoToolName)) {
                 directedMessages.add(new ChatModelMessage("system", """
                         [현재 요청의 기존 쇼츠 편집]
                         사용자는 이 채팅방에서 이미 생성한 쇼츠를 수정하려고 합니다.
@@ -458,5 +490,48 @@ public class ChatModelRequestFactory {
         }
 
         return false;
+    }
+
+    private boolean detectVideoFontListRequest(
+            ChatRequest request
+    ) {
+        if (request == null || request.getMessages() == null) {
+            return false;
+        }
+
+        String question = request.getMessages()
+                .stream()
+                .filter(message ->
+                        message != null
+                                && "user".equalsIgnoreCase(
+                                message.getRole()
+                        )
+                )
+                .reduce((first, second) -> second)
+                .map(message -> message.getContent())
+                .orElse("");
+
+        if (question.isBlank()) {
+            return false;
+        }
+
+        String normalized = question.toLowerCase(Locale.ROOT);
+
+        boolean fontRequest =
+                normalized.contains("폰트")
+                        || normalized.contains("글꼴")
+                        || normalized.contains("서체")
+                        || normalized.contains("font");
+
+        boolean listRequest =
+                normalized.contains("목록")
+                        || normalized.contains("리스트")
+                        || normalized.contains("조회")
+                        || normalized.contains("뭐가 있")
+                        || normalized.contains("어떤 폰트")
+                        || normalized.contains("종류")
+                        || normalized.contains("list");
+
+        return fontRequest && listRequest;
     }
 }
