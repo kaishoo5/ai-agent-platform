@@ -133,10 +133,10 @@ public class VideoShortsGenerateTool implements AgentTool {
                                     "titleFont",
                                     new ToolParameter(
                                             "string",
-                                            "쇼츠 상단 제목에 적용할 폰트입니다. "
-                                                    + "폰트의 실제 이름, PostScript Name 또는 Font ID를 사용합니다. "
-                                                    + "사용자가 제목 폰트를 지정한 경우에만 전달합니다. "
-                                                    + "생략하면 기존 기본 제목 폰트를 사용합니다.",
+                                            "사용자가 지정한 제목 폰트 이름 원문. "
+                                                    + "별칭 및 부분 이름도 그대로 전달한다. "
+                                                    + "접두어 또는 접미어를 임의로 추가하지 않는다. "
+                                                    + "사용자가 지정한 경우 반드시 전달한다.",
                                             false
                                     )
                             ),
@@ -144,10 +144,10 @@ public class VideoShortsGenerateTool implements AgentTool {
                                     "subtitleFont",
                                     new ToolParameter(
                                             "string",
-                                            "쇼츠 자막에 적용할 폰트입니다. "
-                                                    + "폰트의 실제 이름, PostScript Name 또는 Font ID를 사용합니다. "
-                                                    + "사용자가 자막 폰트를 지정한 경우에만 전달합니다. "
-                                                    + "생략하면 기존 기본 자막 폰트를 사용합니다.",
+                                            "사용자가 지정한 자막 폰트 이름 원문. "
+                                                    + "별칭 및 부분 이름도 그대로 전달한다. "
+                                                    + "접두어 또는 접미어를 임의로 추가하지 않는다. "
+                                                    + "사용자가 지정한 경우 반드시 전달한다.",
                                             false
                                     )
                             )
