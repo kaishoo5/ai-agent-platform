@@ -71,18 +71,6 @@ public class ChatModelRequestFactory {
                 )
                         : chatAttachmentContextFactory.create(request);
 
-        ChatMessageContext messageContext =
-                chatMessageContextFactory.createContext(
-                        request.getRoomId(),
-                        request.isRegenerate(),
-                        attachmentContext.documentFileIds(),
-                        attachmentContext.encodedImages(),
-                        progressReporter
-                );
-
-        List<ChatModelMessage> messages =
-                messageContext.messages();
-
         boolean hasZipAttachment =
                 hasZipAttachment(
                         request.getRoomId(),
@@ -98,10 +86,19 @@ public class ChatModelRequestFactory {
                 );
 
         if (videoToolName == null) {
+
+            videoToolName = detectExplicitShortsGenerationTool(
+                    request,
+                    attachmentContext.documentFileIds()
+            );
+        }
+
+        if (videoToolName == null) {
             videoToolName = detectVideoEditTool(request);
         }
 
         if (videoToolName == null) {
+
             videoToolName = detectVideoGenerationTool(
                     request,
                     attachmentContext.documentFileIds()
@@ -109,6 +106,43 @@ public class ChatModelRequestFactory {
         }
 
         final String selectedVideoToolName = videoToolName;
+
+        boolean textOnlyVideoTool =
+                selectedVideoToolName != null
+                        && Set.of(
+                        "video_shorts_generate",
+                        "video_summary_generate",
+                        "drama_summary_generate",
+                        "video_edit",
+                        "video_font_list"
+                ).contains(selectedVideoToolName);
+
+        List<String> effectiveImages =
+                textOnlyVideoTool
+                        ? List.of()
+                        : attachmentContext.encodedImages();
+
+        if (textOnlyVideoTool && attachmentContext.hasImages()) {
+
+            log.info(
+                    "영상 Tool 실행을 위한 이미지 컨텍스트 제외. roomId={}, toolName={}, excludedImageCount={}",
+                    request.getRoomId(),
+                    selectedVideoToolName,
+                    attachmentContext.encodedImages().size()
+            );
+        }
+
+        ChatMessageContext messageContext =
+                chatMessageContextFactory.createContext(
+                        request.getRoomId(),
+                        request.isRegenerate(),
+                        attachmentContext.documentFileIds(),
+                        effectiveImages,
+                        progressReporter
+                );
+
+        List<ChatModelMessage> messages =
+                messageContext.messages();
 
         List<ChatModelTool> tools =
                 toolRegistry.getSpecifications()
@@ -127,7 +161,7 @@ public class ChatModelRequestFactory {
                         .toList();
 
         ChatModelType modelType =
-                attachmentContext.hasImages()
+                !effectiveImages.isEmpty()
                         ? ChatModelType.VISION
                         : ChatModelType.TEXT;
 
@@ -139,7 +173,7 @@ public class ChatModelRequestFactory {
                 request.getRoomId(),
                 modelType,
                 attachmentContext.documentFileIds().size(),
-                attachmentContext.encodedImages().size(),
+                effectiveImages.size(),
                 messageContext.sources().size(),
                 hasZipAttachment,
                 tools.size(),
@@ -262,6 +296,24 @@ public class ChatModelRequestFactory {
                                 - 반복 여부 미지정 시 true를 사용하세요.
                                 - GIF 합성을 요청하지 않았다면
                                   gifFileId를 전달하지 마세요.
+                                  
+                              [쇼츠 사용자 지정 폰트]
+                                    
+                                  video_shorts_generate 도구를 사용하는 경우,
+                                  사용자가 폰트를 지정했다면 다음 규칙을 적용하세요.
+                                
+                                  - titleFont는 쇼츠 상단 제목에 적용할 폰트입니다.
+                                  - subtitleFont는 쇼츠 자막에 적용할 폰트입니다.
+                                  - 제목과 자막의 폰트를 서로 혼동하지 마세요.
+                                  - 사용자가 지정한 폰트 이름을 그대로 전달하세요.
+                                  - 이전 폰트 목록 조회 결과에 실제 폰트 이름이나
+                                    PostScript Name, Font ID가 있다면 해당 값을 사용할 수 있습니다.
+                                  - 존재하지 않는 폰트 이름이나 ID를 만들어내지 마세요.
+                                  - 제목 폰트를 지정하지 않았다면 titleFont를 생략하세요.
+                                  - 자막 폰트를 지정하지 않았다면 subtitleFont를 생략하세요.
+                                  - 폰트가 지정되지 않은 경우 기존 기본 스타일을 사용합니다.
+                                  - 신규 쇼츠 생성 요청은 기존 쇼츠 편집 요청이 아닙니다.
+                                  - 폰트 지정과 GIF 합성은 동시에 사용할 수 있습니다.
                                 """
                         )
                 );
@@ -281,6 +333,86 @@ public class ChatModelRequestFactory {
                 messageContext.sources(),
                 attachmentContext.documentFileIds()
         );
+    }
+
+    private String detectExplicitShortsGenerationTool(
+            ChatRequest request,
+            List<String> fileIds
+    ) {
+        if (request == null
+                || request.getMessages() == null
+                || fileIds == null
+                || fileIds.isEmpty()) {
+
+            return null;
+        }
+
+        String question = request.getMessages()
+                .stream()
+                .filter(message ->
+                        message != null
+                                && "user".equalsIgnoreCase(
+                                message.getRole()
+                        )
+                )
+                .reduce((first, second) -> second)
+                .map(message -> message.getContent())
+                .orElse("");
+
+        if (question.isBlank()) {
+            return null;
+        }
+
+        String normalized =
+                question.toLowerCase(Locale.ROOT);
+
+        boolean shortsRequest =
+                normalized.contains("쇼츠")
+                        || normalized.contains("shorts")
+                        || normalized.contains("short-form");
+
+        boolean creationRequest =
+                normalized.contains("만들")
+                        || normalized.contains("생성")
+                        || normalized.contains("제작")
+                        || normalized.contains("create")
+                        || normalized.contains("generate");
+
+        boolean existingTarget =
+                normalized.contains("방금 만든")
+                        || normalized.contains("기존 쇼츠")
+                        || normalized.contains("최근 쇼츠")
+                        || normalized.contains("생성한 쇼츠")
+                        || normalized.contains("첫 번째 쇼츠")
+                        || normalized.contains("두 번째 쇼츠")
+                        || normalized.contains("세 번째 쇼츠");
+
+        boolean editRequest =
+                normalized.contains("변경")
+                        || normalized.contains("수정")
+                        || normalized.contains("바꿔")
+                        || normalized.contains("교체")
+                        || normalized.contains("되돌")
+                        || normalized.contains("복원")
+                        || normalized.contains("잘라");
+
+        if (!shortsRequest || !creationRequest) {
+            return null;
+        }
+
+        if (existingTarget && editRequest) {
+            return null;
+        }
+
+        String generationTool =
+                detectVideoGenerationTool(
+                        request,
+                        fileIds
+                );
+
+        return "video_shorts_generate".equals(generationTool)
+                ? generationTool
+                : null;
     }
 
     private String detectGifShortsGenerationTool(

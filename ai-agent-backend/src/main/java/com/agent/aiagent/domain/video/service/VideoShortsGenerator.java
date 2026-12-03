@@ -8,6 +8,7 @@ import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
 import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
 import com.agent.aiagent.domain.video.model.VideoGifOverlay;
+import com.agent.aiagent.domain.video.model.VideoFont;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -34,19 +35,42 @@ public class VideoShortsGenerator {
     private final VideoEditVersionRepository videoEditVersionRepository;
     private final TransactionTemplate transactionTemplate;
 
-    private Path archiveSubtitle(Path subtitlePath, Path outputPath) {
+    private final VideoFontService videoFontService;
+    private final VideoAssStyleService videoAssStyleService;
+
+    private Path archiveSubtitle(
+            Path subtitlePath,
+            Path outputPath
+    ) {
         if (subtitlePath == null || !Files.isRegularFile(subtitlePath)) {
             return null;
         }
+
         String outputName = outputPath.getFileName().toString();
+
         int dot = outputName.lastIndexOf('.');
-        String baseName = dot > 0 ? outputName.substring(0, dot) : outputName;
-        Path archived = outputPath.resolveSibling(baseName + ".ass").toAbsolutePath().normalize();
+
+        String baseName = dot > 0
+                ? outputName.substring(0, dot)
+                : outputName;
+
+        Path archived = outputPath
+                .resolveSibling(baseName + ".ass")
+                .toAbsolutePath()
+                .normalize();
+
         try {
+
             Files.copy(subtitlePath, archived);
+
             return archived;
+
         } catch (IOException exception) {
-            throw new IllegalStateException("쇼츠 ASS 자막 보존에 실패했습니다: " + archived, exception);
+
+            throw new IllegalStateException(
+                    "쇼츠 ASS 자막 보존에 실패했습니다: " + archived,
+                    exception
+            );
         }
     }
 
@@ -61,9 +85,7 @@ public class VideoShortsGenerator {
                         1
                 );
 
-        return outputPaths.get(
-                0
-        );
+        return outputPaths.get(0);
     }
 
     public List<Path> generate(
@@ -85,8 +107,18 @@ public class VideoShortsGenerator {
             int count,
             String title
     ) {
-        return generate(fileId, targetDurationMillis, count, title,
-                null, 200, "TOP_RIGHT", 0, targetDurationMillis / 1000.0, true);
+        return generate(
+                fileId,
+                targetDurationMillis,
+                count,
+                title,
+                null,
+                200,
+                "TOP_RIGHT",
+                0,
+                targetDurationMillis / 1000.0,
+                true
+        );
     }
 
     public List<Path> generate(
@@ -100,6 +132,36 @@ public class VideoShortsGenerator {
             double gifStartSeconds,
             double gifEndSeconds,
             boolean gifLoop
+    ) {
+        return generate(
+                fileId,
+                targetDurationMillis,
+                count,
+                title,
+                gifFileId,
+                gifWidth,
+                gifPosition,
+                gifStartSeconds,
+                gifEndSeconds,
+                gifLoop,
+                null,
+                null
+        );
+    }
+
+    public List<Path> generate(
+            String fileId,
+            long targetDurationMillis,
+            int count,
+            String title,
+            String gifFileId,
+            int gifWidth,
+            String gifPosition,
+            double gifStartSeconds,
+            double gifEndSeconds,
+            boolean gifLoop,
+            String titleFont,
+            String subtitleFont
     ) {
         if (!StringUtils.hasText(fileId)) {
             throw new IllegalArgumentException(
@@ -120,9 +182,7 @@ public class VideoShortsGenerator {
         }
 
         ChatFile chatFile =
-                chatFileRepository.findById(
-                                fileId
-                        )
+                chatFileRepository.findById(fileId)
                         .orElseThrow(() ->
                                 new IllegalArgumentException(
                                         "영상 파일 정보를 찾을 수 없습니다. fileId="
@@ -131,13 +191,33 @@ public class VideoShortsGenerator {
                         );
 
         VideoGifOverlay gifOverlay = resolveGifOverlay(
-                chatFile, gifFileId, gifWidth, gifPosition,
-                gifStartSeconds, gifEndSeconds, gifLoop
+                chatFile,
+                gifFileId,
+                gifWidth,
+                gifPosition,
+                gifStartSeconds,
+                gifEndSeconds,
+                gifLoop
         );
 
-        if (!StringUtils.hasText(
-                chatFile.getStoredPath()
-        )) {
+        // 영상 분석 및 생성 전에 요청한 폰트의 유효성을 검증한다.
+        VideoFont selectedTitleFont =
+                resolveFont(titleFont);
+
+        VideoFont selectedSubtitleFont =
+                resolveFont(subtitleFont);
+
+        log.info(
+                "쇼츠 폰트 설정 완료. titleFont={}, subtitleFont={}",
+                selectedTitleFont == null
+                        ? "DEFAULT"
+                        : selectedTitleFont.fullName(),
+                selectedSubtitleFont == null
+                        ? "DEFAULT"
+                        : selectedSubtitleFont.fullName()
+        );
+
+        if (!StringUtils.hasText(chatFile.getStoredPath())) {
             throw new IllegalStateException(
                     "저장된 영상 파일 경로가 없습니다. fileId="
                             + fileId
@@ -145,9 +225,7 @@ public class VideoShortsGenerator {
         }
 
         Path videoPath =
-                Path.of(
-                                chatFile.getStoredPath()
-                        )
+                Path.of(chatFile.getStoredPath())
                         .toAbsolutePath()
                         .normalize();
 
@@ -208,17 +286,22 @@ public class VideoShortsGenerator {
                     segment.reason()
             );
 
-            String generatedTitle = videoShortsTitleGenerator.generate(segment);
+            String generatedTitle =
+                    videoShortsTitleGenerator.generate(segment);
 
             log.info(
                     "AI 쇼츠 제목 자동 생성 완료. fileId={}, currentIndex={}, title={}",
-                    fileId, index + 1, generatedTitle
+                    fileId,
+                    index + 1,
+                    generatedTitle
             );
 
-            Path subtitlePath =
-                    null;
+            Path subtitlePath = null;
+
+            Path styledSubtitlePath = null;
 
             try {
+
                 VideoShortsSubtitleGenerator.PreparedShorts prepared =
                         videoShortsSubtitleGenerator.prepare(
                                 fileId,
@@ -226,13 +309,17 @@ public class VideoShortsGenerator {
                                 segment.startMillis(),
                                 segment.endMillis()
                         );
+
                 subtitlePath = prepared.subtitlePath();
-                VideoHighlightSegment adjustedSegment = new VideoHighlightSegment(
-                        prepared.startMillis(),
-                        prepared.endMillis(),
-                        segment.reason(),
-                        segment.suggestedTitle()
-                );
+
+                VideoHighlightSegment adjustedSegment =
+                        new VideoHighlightSegment(
+                                prepared.startMillis(),
+                                prepared.endMillis(),
+                                segment.reason(),
+                                segment.suggestedTitle()
+                        );
+
                 // 다음 쇼츠는 실제 편집된 시간 구간을 기준으로 중복을 피한다.
                 selectedSegments.add(adjustedSegment);
 
@@ -244,51 +331,99 @@ public class VideoShortsGenerator {
                         subtitlePath != null
                 );
 
+                // 사용자 지정 자막 폰트 적용
+                if (subtitlePath != null
+                        && selectedSubtitleFont != null) {
+
+                    styledSubtitlePath =
+                            videoAssStyleService.applyFont(
+                                    subtitlePath,
+                                    selectedSubtitleFont
+                            );
+
+                    log.info(
+                            "쇼츠 사용자 지정 자막 폰트 적용 완료. fileId={}, font={}, subtitlePath={}",
+                            fileId,
+                            selectedSubtitleFont.fullName(),
+                            styledSubtitlePath
+                    );
+                }
+
+                // 폰트가 지정되지 않았다면 기존 ASS를 그대로 사용한다.
+                Path renderSubtitlePath =
+                        styledSubtitlePath != null
+                                ? styledSubtitlePath
+                                : subtitlePath;
+
                 Path outputPath =
                         videoShortsClipGenerator.generate(
                                 videoPath,
                                 adjustedSegment,
-                                subtitlePath,
+                                renderSubtitlePath,
                                 chatFile.getOriginalName(),
                                 generatedTitle,
-                                gifOverlay
+                                gifOverlay,
+                                selectedTitleFont == null
+                                        ? null
+                                        : selectedTitleFont.id(),
+                                selectedSubtitleFont
                         );
 
-                // 원본 ASS는 finally에서 삭제되므로 MP4별 고유 경로에 보존한다.
-                Path archivedSubtitle = archiveSubtitle(subtitlePath, outputPath);
+                // 실제 렌더링에 사용한 ASS 파일을 보존한다.
+                Path archivedSubtitle =
+                        archiveSubtitle(
+                                renderSubtitlePath,
+                                outputPath
+                        );
+
                 try {
+
                     // 영상 생성이 성공한 후에만 편집 프로젝트와 최초 버전을 저장한다.
                     // 두 INSERT는 하나의 트랜잭션으로 처리한다.
-                    VideoEditProject editProject = transactionTemplate.execute(status -> {
-                        VideoEditProject project = videoEditProjectRepository.saveAndFlush(
-                                new VideoEditProject(chatFile.getRoomId(), fileId)
-                        );
-                        videoEditVersionRepository.saveAndFlush(
-                                new VideoEditVersion(
-                                        project.getId(),
-                                        1,
-                                        outputPath.toAbsolutePath().normalize().toString(),
-                                        adjustedSegment.startMillis(),
-                                        adjustedSegment.endMillis(),
-                                        generatedTitle,
-                                        archivedSubtitle == null ? null : archivedSubtitle.toString()
-                                )
-                        );
-                        return project;
-                    });
+                    VideoEditProject editProject =
+                            transactionTemplate.execute(status -> {
+
+                                VideoEditProject project =
+                                        videoEditProjectRepository.saveAndFlush(
+                                                new VideoEditProject(
+                                                        chatFile.getRoomId(),
+                                                        fileId
+                                                )
+                                        );
+
+                                videoEditVersionRepository.saveAndFlush(
+                                        new VideoEditVersion(
+                                                project.getId(),
+                                                1,
+                                                outputPath.toAbsolutePath()
+                                                        .normalize()
+                                                        .toString(),
+                                                adjustedSegment.startMillis(),
+                                                adjustedSegment.endMillis(),
+                                                generatedTitle,
+                                                archivedSubtitle == null
+                                                        ? null
+                                                        : archivedSubtitle.toString()
+                                        )
+                                );
+
+                                return project;
+                            });
 
                     if (editProject == null) {
-                        throw new IllegalStateException("영상 편집 프로젝트 저장에 실패했습니다.");
+                        throw new IllegalStateException(
+                                "영상 편집 프로젝트 저장에 실패했습니다."
+                        );
                     }
 
                     log.info(
                             "쇼츠 편집 프로젝트 최초 버전 저장 완료. projectId={}, sourceFileId={}, outputPath={}",
-                            editProject.getId(), fileId, outputPath
-                    );
-
-                    outputPaths.add(
+                            editProject.getId(),
+                            fileId,
                             outputPath
                     );
+
+                    outputPaths.add(outputPath);
 
                     log.info(
                             "AI 쇼츠 개별 영상 생성 완료. fileId={}, currentIndex={}, outputPath={}",
@@ -296,17 +431,24 @@ public class VideoShortsGenerator {
                             index + 1,
                             outputPath
                     );
+
                 } catch (RuntimeException exception) {
-                    if (archivedSubtitle != null) {
-                        try {
-                            Files.deleteIfExists(archivedSubtitle);
-                        } catch (IOException cleanupException) {
-                            log.warn("ASS 보존 파일 정리 실패. path={}", archivedSubtitle, cleanupException);
-                        }
-                    }
+
+                    deleteIfExists(archivedSubtitle);
+
                     throw exception;
                 }
+
             } finally {
+
+                // 사용자 지정 폰트가 적용된 임시 ASS 정리
+                if (styledSubtitlePath != null
+                        && !styledSubtitlePath.equals(subtitlePath)) {
+
+                    deleteIfExists(styledSubtitlePath);
+                }
+
+                // 기존 자막 생성 과정에서 생성한 임시 파일 정리
                 videoShortsSubtitleGenerator.cleanup(
                         subtitlePath
                 );
@@ -323,6 +465,18 @@ public class VideoShortsGenerator {
 
         return outputPaths;
     }
+
+    private VideoFont resolveFont(String fontName) {
+
+        if (!StringUtils.hasText(fontName)) {
+            return null;
+        }
+
+        return videoFontService.requireFont(
+                fontName.trim()
+        );
+    }
+
     private VideoGifOverlay resolveGifOverlay(
             ChatFile videoFile,
             String gifFileId,
@@ -336,26 +490,80 @@ public class VideoShortsGenerator {
             return null;
         }
 
-        ChatFile gifFile = chatFileRepository
-                .findByIdAndRoomId(gifFileId, videoFile.getRoomId())
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "첨부 GIF 파일을 찾을 수 없습니다."
-                ));
+        ChatFile gifFile =
+                chatFileRepository
+                        .findByIdAndRoomId(
+                                gifFileId,
+                                videoFile.getRoomId()
+                        )
+                        .orElseThrow(() ->
+                                new IllegalArgumentException(
+                                        "첨부 GIF 파일을 찾을 수 없습니다."
+                                )
+                        );
 
         if (!"gif".equalsIgnoreCase(gifFile.getExtension())) {
-            throw new IllegalArgumentException("GIF 파일만 합성할 수 있습니다.");
-        }
-        if (!StringUtils.hasText(gifFile.getStoredPath())) {
-            throw new IllegalArgumentException("저장된 GIF 경로가 없습니다.");
-        }
-        Path gifPath = Path.of(gifFile.getStoredPath()).toAbsolutePath().normalize();
-        if (!Files.isRegularFile(gifPath) || !Files.isReadable(gifPath)) {
-            throw new IllegalArgumentException("저장된 GIF 파일을 읽을 수 없습니다.");
+            throw new IllegalArgumentException(
+                    "GIF 파일만 합성할 수 있습니다."
+            );
         }
 
-        log.info("GIF 오버레이 준비 완료. fileId={}, width={}, position={}, start={}, end={}, loop={}",
-                gifFileId, gifWidth, gifPosition, gifStartSeconds, gifEndSeconds, gifLoop);
-        return new VideoGifOverlay(gifPath, gifWidth, gifPosition,
-                gifStartSeconds, gifEndSeconds, gifLoop);
+        if (!StringUtils.hasText(gifFile.getStoredPath())) {
+            throw new IllegalArgumentException(
+                    "저장된 GIF 경로가 없습니다."
+            );
+        }
+
+        Path gifPath =
+                Path.of(gifFile.getStoredPath())
+                        .toAbsolutePath()
+                        .normalize();
+
+        if (!Files.isRegularFile(gifPath)
+                || !Files.isReadable(gifPath)) {
+
+            throw new IllegalArgumentException(
+                    "저장된 GIF 파일을 읽을 수 없습니다."
+            );
+        }
+
+        log.info(
+                "GIF 오버레이 준비 완료. fileId={}, width={}, position={}, start={}, end={}, loop={}",
+                gifFileId,
+                gifWidth,
+                gifPosition,
+                gifStartSeconds,
+                gifEndSeconds,
+                gifLoop
+        );
+
+        return new VideoGifOverlay(
+                gifPath,
+                gifWidth,
+                gifPosition,
+                gifStartSeconds,
+                gifEndSeconds,
+                gifLoop
+        );
+    }
+
+    private void deleteIfExists(Path path) {
+
+        if (path == null) {
+            return;
+        }
+
+        try {
+
+            Files.deleteIfExists(path);
+
+        } catch (IOException exception) {
+
+            log.warn(
+                    "쇼츠 임시 파일 정리 실패. path={}",
+                    path,
+                    exception
+            );
+        }
     }
 }

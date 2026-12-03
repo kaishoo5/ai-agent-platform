@@ -1,5 +1,6 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.video.model.VideoFont;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -138,5 +139,156 @@ public class VideoAssStyleService {
         return "&H00" + value.substring(5, 7).toUpperCase(Locale.ROOT)
                 + value.substring(3, 5).toUpperCase(Locale.ROOT)
                 + value.substring(1, 3).toUpperCase(Locale.ROOT);
+    }
+
+    public Path applyFont(Path source, VideoFont font) {
+
+        if (font == null) {
+            return source;
+        }
+
+        if (source == null || !Files.isRegularFile(source)) {
+            throw new IllegalArgumentException(
+                    "기존 ASS 자막 파일이 없습니다."
+            );
+        }
+
+        String fontName = font.fullName();
+
+        if (fontName == null
+                || fontName.isBlank()
+                || fontName.contains(",")
+                || fontName.contains("\r")
+                || fontName.contains("\n")) {
+
+            throw new IllegalArgumentException(
+                    "유효하지 않은 ASS 폰트 이름입니다."
+            );
+        }
+
+        try {
+
+            List<String> lines = Files.readAllLines(
+                    source,
+                    StandardCharsets.UTF_8
+            );
+
+            List<String> result =
+                    new ArrayList<>(lines.size());
+
+            boolean inStyles = false;
+
+            String[] fields = null;
+
+            int changed = 0;
+
+            for (String line : lines) {
+
+                String trimmed = line.trim();
+
+                if (trimmed.startsWith("[")
+                        && trimmed.endsWith("]")) {
+
+                    inStyles = "[V4+ Styles]"
+                            .equalsIgnoreCase(trimmed);
+
+                    result.add(line);
+
+                    continue;
+                }
+
+                if (inStyles
+                        && trimmed.regionMatches(
+                        true, 0, "Format:", 0, 7
+                )) {
+
+                    fields = trimmed.substring(7)
+                            .split(",", -1);
+
+                    for (int i = 0; i < fields.length; i++) {
+                        fields[i] = fields[i].trim();
+                    }
+
+                    result.add(line);
+
+                    continue;
+                }
+
+                if (inStyles
+                        && trimmed.regionMatches(
+                        true, 0, "Style:", 0, 6
+                )) {
+
+                    if (fields == null) {
+                        throw new IllegalArgumentException(
+                                "ASS Styles Format이 없습니다."
+                        );
+                    }
+
+                    String[] values = line
+                            .substring(line.indexOf(':') + 1)
+                            .split(",", -1);
+
+                    if (values.length != fields.length) {
+
+                        throw new IllegalArgumentException(
+                                "ASS Style 필드 수가 일치하지 않습니다."
+                        );
+                    }
+
+                    set(fields, values, "Fontname", fontName);
+
+                    set(fields, values, "Bold", "0");
+
+                    set(fields, values, "Italic", "0");
+
+                    result.add(
+                            "Style: " + String.join(",", values)
+                    );
+
+                    changed++;
+
+                } else {
+
+                    result.add(line);
+                }
+            }
+
+            if (changed == 0) {
+
+                throw new IllegalArgumentException(
+                        "ASS 스타일 정의를 찾지 못했습니다."
+                );
+            }
+
+            Path output = source.resolveSibling(
+                    "video_ass_font_"
+                            + UUID.randomUUID()
+                            + ".ass"
+            );
+
+            Files.write(
+                    output,
+                    result,
+                    StandardCharsets.UTF_8
+            );
+
+            log.info(
+                    "ASS 자막 폰트 변경 완료. source={}, output={}, font={}, styleCount={}",
+                    source,
+                    output,
+                    fontName,
+                    changed
+            );
+
+            return output;
+
+        } catch (IOException exception) {
+
+            throw new IllegalStateException(
+                    "ASS 자막 폰트 변경 실패: " + source,
+                    exception
+            );
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.video.model.VideoFont;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
 import com.agent.aiagent.domain.video.model.VideoGifOverlay;
 import lombok.RequiredArgsConstructor;
@@ -55,6 +56,28 @@ public class VideoShortsClipGenerator {
             String title,
             VideoGifOverlay gifOverlay
     ) {
+        return generate(
+                videoPath,
+                segment,
+                subtitlePath,
+                originalFileName,
+                title,
+                gifOverlay,
+                null,
+                null
+        );
+    }
+
+    public Path generate(
+            Path videoPath,
+            VideoHighlightSegment segment,
+            Path subtitlePath,
+            String originalFileName,
+            String title,
+            VideoGifOverlay gifOverlay,
+            String titleFont,
+            VideoFont subtitleFont
+    ) {
         validate(videoPath, segment);
 
         Path normalizedVideoPath = videoPath.toAbsolutePath().normalize();
@@ -66,12 +89,39 @@ public class VideoShortsClipGenerator {
                 (segment.endMillis() - segment.startMillis()) / 1000.0;
 
         Path titleImagePath = null;
+        Path subtitleFontDirectory = null;
+        Path subtitleFontFile = null;
 
         try {
+
+            if (subtitleFont != null && normalizedSubtitlePath != null) {
+
+                subtitleFontDirectory = Files.createTempDirectory(
+                        normalizedVideoPath.getParent(),
+                        "shorts_fonts_"
+                );
+
+                subtitleFontFile = subtitleFontDirectory.resolve(
+                        subtitleFont.path().getFileName()
+                );
+
+                Files.copy(
+                        subtitleFont.path(),
+                        subtitleFontFile
+                );
+
+                log.info(
+                        "쇼츠 자막 폰트 준비 완료. font={}, path={}",
+                        subtitleFont.fullName(),
+                        subtitleFontFile
+                );
+            }
+
             if (title != null && !title.isBlank()) {
                 titleImagePath = videoShortsTitleRenderer.render(
                         title,
-                        normalizedVideoPath.getParent()
+                        normalizedVideoPath.getParent(),
+                        titleFont
                 );
             }
 
@@ -108,12 +158,30 @@ public class VideoShortsClipGenerator {
             }
 
             if (titleInputIndex < 0 && gifInputIndex < 0) {
+
                 command.add("-vf");
-                command.add(createVideoFilter(normalizedSubtitlePath));
+
+                command.add(
+                        createVideoFilter(
+                                normalizedSubtitlePath,
+                                subtitleFontDirectory
+                        )
+                );
+
             } else {
+
                 command.add("-filter_complex");
-                command.add(createOverlayFilter(normalizedSubtitlePath,
-                        titleInputIndex, gifInputIndex, gifOverlay));
+
+                command.add(
+                        createOverlayFilter(
+                                normalizedSubtitlePath,
+                                titleInputIndex,
+                                gifInputIndex,
+                                gifOverlay,
+                                subtitleFontDirectory
+                        )
+                );
+
                 command.add("-map");
                 command.add("[v]");
                 command.add("-map");
@@ -177,6 +245,8 @@ public class VideoShortsClipGenerator {
             throw exception;
         } finally {
             deleteIfExists(titleImagePath);
+            deleteIfExists(subtitleFontFile);
+            deleteIfExists(subtitleFontDirectory);
         }
     }
 
@@ -184,40 +254,60 @@ public class VideoShortsClipGenerator {
             Path subtitlePath,
             int titleInputIndex,
             int gifInputIndex,
-            VideoGifOverlay gifOverlay
+            VideoGifOverlay gifOverlay,
+            Path subtitleFontDirectory
     ) {
         StringBuilder filter = new StringBuilder("[0:v]")
-                .append(createVideoFilter(subtitlePath)).append("[base];");
+                .append(
+                        createVideoFilter(
+                                subtitlePath,
+                                subtitleFontDirectory
+                        )
+                )
+                .append("[base];");
+
         String currentLabel = "base";
 
         if (titleInputIndex >= 0) {
+
             filter.append("[").append(currentLabel).append("][")
                     .append(titleInputIndex).append(":v]")
                     .append("overlay=(W-w)/2:80:shortest=1[withTitle];");
+
             currentLabel = "withTitle";
         }
 
         if (gifInputIndex >= 0 && gifOverlay != null) {
+
             filter.append("[").append(gifInputIndex).append(":v]")
-                    .append("format=rgba,scale=").append(gifOverlay.width())
+                    .append("format=rgba,scale=")
+                    .append(gifOverlay.width())
                     .append(":-1,setpts=PTS-STARTPTS+")
-                    .append(gifOverlay.startSeconds()).append("/TB[gif];");
+                    .append(gifOverlay.startSeconds())
+                    .append("/TB[gif];");
+
             filter.append("[").append(currentLabel).append("][gif]")
                     .append("overlay=x=").append(gifOverlay.x())
                     .append(":y=").append(gifOverlay.y())
                     .append(":shortest=0:eof_action=pass:repeatlast=0")
-                    .append(":enable='gte(t,").append(gifOverlay.startSeconds())
-                    .append(")*lt(t,").append(gifOverlay.endSeconds())
+                    .append(":enable='gte(t,")
+                    .append(gifOverlay.startSeconds())
+                    .append(")*lt(t,")
+                    .append(gifOverlay.endSeconds())
                     .append(")'[withGif];");
+
             currentLabel = "withGif";
         }
 
-        return filter.append("[").append(currentLabel)
-                .append("]format=yuv420p[v]").toString();
+        return filter.append("[")
+                .append(currentLabel)
+                .append("]format=yuv420p[v]")
+                .toString();
     }
 
     private String createVideoFilter(
-            Path subtitlePath
+            Path subtitlePath,
+            Path subtitleFontDirectory
     ) {
         StringBuilder filter =
                 new StringBuilder(
@@ -229,20 +319,21 @@ public class VideoShortsClipGenerator {
             return filter.toString();
         }
 
-        filter.append(
-                ",subtitles='"
-        );
-
-        filter.append(
-                escapeSubtitlePath(
-                        subtitlePath
+        filter.append(",subtitles='")
+                .append(
+                        escapeSubtitlePath(subtitlePath)
                 )
-        );
+                .append("'");
 
-        filter.append("'");
+        if (subtitleFontDirectory != null) {
 
-        // ASS 파일 내부의 Shorts 스타일과 강조 색상을 그대로 사용한다.
-        // SRT 등 외부 자막을 사용할 때는 FFmpeg 기본 스타일이 적용된다.
+            filter.append(":fontsdir='")
+                    .append(
+                            escapeSubtitlePath(subtitleFontDirectory)
+                    )
+                    .append("'");
+        }
+
         return filter.toString();
     }
 
@@ -324,8 +415,18 @@ public class VideoShortsClipGenerator {
                             process
                     );
 
-            int exitCode =
-                    process.waitFor();
+            int exitCode = process.waitFor();
+
+            output.lines()
+                    .filter(line ->
+                            line.contains("fontselect:")
+                                    || line.contains("Loading font file")
+                                    || line.contains("Using font provider")
+                    )
+                    .distinct()
+                    .forEach(line ->
+                            log.info("FFmpeg 자막 폰트: {}", line)
+                    );
 
             if (exitCode != 0) {
                 throw new IllegalStateException(
