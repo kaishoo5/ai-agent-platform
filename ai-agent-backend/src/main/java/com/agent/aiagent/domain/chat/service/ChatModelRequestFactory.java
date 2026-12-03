@@ -195,20 +195,62 @@ public class ChatModelRequestFactory {
                         new ChatModelMessage(
                                 "system",
                                 """
-                                [현재 요청의 영상 폰트 목록 조회]
-            
+                                [현재 요청의 영상 폰트 조회]
+                
                                 사용자는 영상 제목 및 자막에 사용할 수 있는
-                                폰트 목록을 조회하려고 합니다.
-            
+                                폰트 목록 또는 특정 폰트 정보를 조회하려고 합니다.
+                
                                 반드시 video_font_list 도구를 호출하세요.
-            
-                                도구가 반환한 실제 폰트 정보만 사용하세요.
-                                존재하지 않는 폰트를 임의로 생성하지 마세요.
-            
-                                동일한 폰트 패밀리는 하나로 묶고,
-                                사용 가능한 굵기를 구분해서 설명하세요.
-            
-                                영상 생성이나 기존 영상 편집은 수행하지 마세요.
+                
+                                [Tool 인자 전달 규칙]
+                
+                                - keyword는 검색할 폰트 이름 또는 검색어입니다.
+                                - 전체 목록 조회에는 keyword를 전달하지 마세요.
+                                - 특정 폰트 조회에는 사용자가 지정한 검색어를 전달하세요.
+                                - 검색어를 번역하거나 임의로 변경하지 마세요.
+                                - 별칭 및 부분 일치 검색은 Backend에서 처리합니다.
+                
+                                - limit의 기본값은 50입니다.
+                                - 사용자가 전체 목록을 요청하면 limit=0을 전달하세요.
+                                - 사용자가 조회 개수를 지정하면 해당 값을 전달하세요.
+                
+                                - detail의 기본값은 false입니다.
+                                - 일반 목록 및 존재 여부 조회는 detail=false를 사용하세요.
+                                - 폰트 ID, 파일명, Full Name, Family,
+                                  PostScript Name 등 상세 정보 요청에는
+                                  detail=true를 사용하세요.
+                
+                                [Tool 호출 예시]
+                
+                                사용자: 사용 가능한 폰트 목록 알려줘
+                                arguments: {}
+                
+                                사용자: 전체 폰트 목록 알려줘
+                                arguments: {"limit": 0}
+                
+                                사용자: Pretendard 계열 폰트 알려줘
+                                arguments: {"keyword": "Pretendard"}
+                
+                                사용자: 몽돌 폰트 있어?
+                                arguments: {"keyword": "몽돌"}
+                
+                                사용자: 따악단단 폰트의 상세 정보 알려줘
+                                arguments: {"keyword": "따악단단", "detail": true}
+                
+                                사용자: 나눔손글씨 폰트 10개 보여줘
+                                arguments: {"keyword": "나눔손글씨", "limit": 10}
+                
+                                [응답 규칙]
+                
+                                - 도구가 반환한 실제 폰트 정보만 사용하세요.
+                                - 존재하지 않는 폰트를 임의로 생성하지 마세요.
+                                - 실제 폰트 이름을 생략하거나 변경하지 마세요.
+                                - 폰트 ID 및 파일명을 추측하지 마세요.
+                                - 동일한 폰트 패밀리는 하나로 묶을 수 있지만
+                                  실제 폰트 이름과 굵기는 유지하세요.
+                                - 전체 검색 결과 개수와 실제 반환 개수를 구분하세요.
+                                - 검색 결과가 없다면 없다고 안내하세요.
+                                - 영상 생성이나 기존 영상 편집은 수행하지 마세요.
                                 """
                         )
                 );
@@ -668,6 +710,42 @@ public class ChatModelRequestFactory {
                         || normalized.contains("서체")
                         || normalized.contains("font");
 
+        if (!fontRequest) {
+            return false;
+        }
+
+        // 신규 영상 생성 요청 제외
+        boolean videoCreationRequest =
+                (normalized.contains("쇼츠")
+                        || normalized.contains("shorts")
+                        || normalized.contains("영상")
+                        || normalized.contains("동영상"))
+                        && (normalized.contains("만들")
+                        || normalized.contains("생성")
+                        || normalized.contains("제작")
+                        || normalized.contains("create")
+                        || normalized.contains("generate"));
+
+        if (videoCreationRequest) {
+            return false;
+        }
+
+        // 기존 영상 및 자막 편집 요청 제외
+        boolean fontEditRequest =
+                normalized.contains("바꿔")
+                        || normalized.contains("변경")
+                        || normalized.contains("수정")
+                        || normalized.contains("교체")
+                        || normalized.contains("적용해")
+                        || normalized.contains("적용시켜")
+                        || normalized.contains("설정해")
+                        || normalized.contains("넣어줘");
+
+        if (fontEditRequest) {
+            return false;
+        }
+
+        // 전체 목록 조회
         boolean listRequest =
                 normalized.contains("목록")
                         || normalized.contains("리스트")
@@ -677,6 +755,55 @@ public class ChatModelRequestFactory {
                         || normalized.contains("종류")
                         || normalized.contains("list");
 
-        return fontRequest && listRequest;
+        // 특정 폰트 검색 및 존재 여부 확인
+        boolean searchRequest =
+                normalized.contains("검색")
+                        || normalized.contains("찾아")
+                        || normalized.contains("알려")
+                        || normalized.contains("보여")
+                        || normalized.contains("있어")
+                        || normalized.contains("있나")
+                        || normalized.contains("있니")
+                        || normalized.contains("있냐")
+                        || normalized.contains("있는지")
+                        || normalized.contains("사용 가능")
+                        || normalized.contains("사용할 수")
+                        || normalized.contains("쓸 수")
+                        || normalized.contains("지원")
+                        || normalized.contains("설치")
+                        || normalized.contains("추천")
+                        || normalized.contains("search")
+                        || normalized.contains("find")
+                        || normalized.contains("available");
+
+        // 특정 폰트의 상세 정보 조회
+        boolean detailRequest =
+                normalized.contains("상세")
+                        || normalized.contains("정보")
+                        || normalized.contains("파일명")
+                        || normalized.contains("파일 이름")
+                        || normalized.contains("패밀리")
+                        || normalized.contains("굵기")
+                        || normalized.contains("full name")
+                        || normalized.contains("fullname")
+                        || normalized.contains("family")
+                        || normalized.contains("postscript")
+                        || normalized.contains("filename")
+                        || normalized.contains("font id")
+                        || normalized.contains("폰트 id");
+
+        boolean detected =
+                listRequest || searchRequest || detailRequest;
+
+        if (detected) {
+            log.info(
+                    "영상 폰트 조회 요청 감지. list={}, search={}, detail={}",
+                    listRequest,
+                    searchRequest,
+                    detailRequest
+            );
+        }
+
+        return detected;
     }
 }

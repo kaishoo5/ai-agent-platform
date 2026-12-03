@@ -496,4 +496,43 @@ public class VideoFontService {
                 .replaceAll("[\\s_\\-]", "")
                 .trim();
     }
+
+    public List<VideoFont> searchFonts(String keyword) {
+
+        List<VideoFont> fonts = listFonts();
+
+        if (keyword == null || keyword.isBlank()) {
+            return fonts;
+        }
+
+        String normalizedKeyword = normalize(keyword);
+
+        if (normalizedKeyword.isBlank()) {
+            return fonts;
+        }
+
+        List<VideoFont> result = fonts.stream()
+                .filter(font ->
+                        normalize(font.id())
+                                .equals(normalizedKeyword)
+
+                                || normalize(font.fileName())
+                                .equals(normalizedKeyword)
+
+                                || matchesPartial(
+                                font,
+                                normalizedKeyword
+                        )
+                )
+                .toList();
+
+        log.info(
+                "영상 폰트 목록 검색 완료. keyword={}, totalCount={}, matchedCount={}",
+                keyword,
+                fonts.size(),
+                result.size()
+        );
+
+        return result;
+    }
 }
