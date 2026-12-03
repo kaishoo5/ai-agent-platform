@@ -225,7 +225,7 @@ public class ChatMessageContextFactory {
                                 """
                                 + documentFileIds.stream()
                                 .map(fileId ->
-                                        "- fileId: " + fileId
+                                        createAttachmentDescription(roomId, fileId)
                                 )
                                 .collect(
                                         Collectors.joining(
@@ -264,6 +264,27 @@ public class ChatMessageContextFactory {
                 roomId
         );
     }
+
+    private String createAttachmentDescription(
+            String roomId,
+            String fileId
+    ) {
+        ChatFile file =
+                chatFileRepository
+                        .findByIdAndRoomId(fileId, roomId)
+                        .orElse(null);
+
+        if (file == null) {
+            return "- fileId: " + fileId;
+        }
+
+        return "- fileId: " + file.getId()
+                + ", fileName: " + file.getOriginalName()
+                + ", extension: " + file.getExtension()
+                + ", contentType: " + file.getContentType()
+                + ", status: " + file.getStatus();
+    }
+
     private boolean hasZipAttachment(
             List<String> documentFileIds
     ) {

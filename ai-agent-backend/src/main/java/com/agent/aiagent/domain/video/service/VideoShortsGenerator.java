@@ -7,6 +7,7 @@ import com.agent.aiagent.domain.video.entity.VideoEditVersion;
 import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
 import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
+import com.agent.aiagent.domain.video.model.VideoGifOverlay;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -84,6 +85,22 @@ public class VideoShortsGenerator {
             int count,
             String title
     ) {
+        return generate(fileId, targetDurationMillis, count, title,
+                null, 200, "TOP_RIGHT", 0, targetDurationMillis / 1000.0, true);
+    }
+
+    public List<Path> generate(
+            String fileId,
+            long targetDurationMillis,
+            int count,
+            String title,
+            String gifFileId,
+            int gifWidth,
+            String gifPosition,
+            double gifStartSeconds,
+            double gifEndSeconds,
+            boolean gifLoop
+    ) {
         if (!StringUtils.hasText(fileId)) {
             throw new IllegalArgumentException(
                     "fileId가 없습니다."
@@ -112,6 +129,11 @@ public class VideoShortsGenerator {
                                                 + fileId
                                 )
                         );
+
+        VideoGifOverlay gifOverlay = resolveGifOverlay(
+                chatFile, gifFileId, gifWidth, gifPosition,
+                gifStartSeconds, gifEndSeconds, gifLoop
+        );
 
         if (!StringUtils.hasText(
                 chatFile.getStoredPath()
@@ -228,7 +250,8 @@ public class VideoShortsGenerator {
                                 adjustedSegment,
                                 subtitlePath,
                                 chatFile.getOriginalName(),
-                                generatedTitle
+                                generatedTitle,
+                                gifOverlay
                         );
 
                 // 원본 ASS는 finally에서 삭제되므로 MP4별 고유 경로에 보존한다.
@@ -299,5 +322,40 @@ public class VideoShortsGenerator {
         );
 
         return outputPaths;
+    }
+    private VideoGifOverlay resolveGifOverlay(
+            ChatFile videoFile,
+            String gifFileId,
+            int gifWidth,
+            String gifPosition,
+            double gifStartSeconds,
+            double gifEndSeconds,
+            boolean gifLoop
+    ) {
+        if (!StringUtils.hasText(gifFileId)) {
+            return null;
+        }
+
+        ChatFile gifFile = chatFileRepository
+                .findByIdAndRoomId(gifFileId, videoFile.getRoomId())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "첨부 GIF 파일을 찾을 수 없습니다."
+                ));
+
+        if (!"gif".equalsIgnoreCase(gifFile.getExtension())) {
+            throw new IllegalArgumentException("GIF 파일만 합성할 수 있습니다.");
+        }
+        if (!StringUtils.hasText(gifFile.getStoredPath())) {
+            throw new IllegalArgumentException("저장된 GIF 경로가 없습니다.");
+        }
+        Path gifPath = Path.of(gifFile.getStoredPath()).toAbsolutePath().normalize();
+        if (!Files.isRegularFile(gifPath) || !Files.isReadable(gifPath)) {
+            throw new IllegalArgumentException("저장된 GIF 파일을 읽을 수 없습니다.");
+        }
+
+        log.info("GIF 오버레이 준비 완료. fileId={}, width={}, position={}, start={}, end={}, loop={}",
+                gifFileId, gifWidth, gifPosition, gifStartSeconds, gifEndSeconds, gifLoop);
+        return new VideoGifOverlay(gifPath, gifWidth, gifPosition,
+                gifStartSeconds, gifEndSeconds, gifLoop);
     }
 }

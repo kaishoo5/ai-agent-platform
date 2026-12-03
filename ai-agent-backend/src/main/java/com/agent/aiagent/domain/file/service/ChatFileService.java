@@ -79,7 +79,8 @@ public class ChatFileService {
     @Transactional
     public ChatFileUploadResponse upload(
             String roomId,
-            MultipartFile file
+            MultipartFile file,
+            boolean analyze
     ) {
         validateRoomId(
                 roomId
@@ -98,6 +99,13 @@ public class ChatFileService {
                 getExtension(
                         originalName
                 );
+
+        if (!analyze && !isVideo(extension)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "재생 전용 업로드는 영상 파일만 가능합니다."
+            );
+        }
 
         String storedName =
                 UUID.randomUUID()
@@ -130,12 +138,18 @@ public class ChatFileService {
                     roomDirectory
             );
 
-            Files.copy(
-                    file.getInputStream(),
-                    targetPath,
-                    StandardCopyOption.REPLACE_EXISTING
-            );
+            try (var inputStream = file.getInputStream()) {
+                Files.copy(
+                        inputStream,
+                        targetPath,
+                        StandardCopyOption.REPLACE_EXISTING
+                );
+            }
         } catch (IOException exception) {
+            deleteStoredFile(
+                    targetPath
+            );
+
             throw new IllegalStateException(
                     "파일 저장 중 오류가 발생했습니다.",
                     exception
@@ -153,6 +167,10 @@ public class ChatFileService {
                         file.getSize()
                 );
 
+        if (!analyze) {
+            chatFile.markPlaybackOnly();
+        }
+
         ChatFile savedFile;
 
         try {
@@ -161,9 +179,20 @@ public class ChatFileService {
                             chatFile
                     );
 
-            chatFileAnalysisExecutor.executeAfterCommit(
-                    savedFile.getId()
-            );
+            if (analyze) {
+                chatFileAnalysisExecutor.executeAfterCommit(
+                        savedFile.getId()
+                );
+            } else {
+                log.info(
+                        "[ChatFileService] Playback only upload. "
+                                + "roomId={}, fileId={}, fileName={}, size={}",
+                        roomId,
+                        savedFile.getId(),
+                        originalName,
+                        file.getSize()
+                );
+            }
         } catch (RuntimeException exception) {
             deleteStoredFile(
                     targetPath
@@ -417,6 +446,17 @@ public class ChatFileService {
                         throw new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
                                 "현재 채팅방의 첨부파일이 아닙니다."
+                        );
+                    }
+
+                    if (
+                            file.getStatus()
+                                    == ChatFileStatus.PLAYBACK_ONLY
+                    ) {
+                        throw new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST,
+                                "아직 분석하지 않은 재생 전용 영상입니다: "
+                                        + file.getOriginalName()
                         );
                     }
 

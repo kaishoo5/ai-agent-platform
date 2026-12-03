@@ -5,5 +5,6 @@ public enum ChatFileStatus {
     ANALYZING,
     COMPLETED,
     FAILED,
-    CANCELLED
+    CANCELLED,
+    PLAYBACK_ONLY
 }

@@ -31,11 +31,14 @@ public class ChatFileController {
     )
     public ChatFileUploadResponse upload(
             @RequestParam String roomId,
-            @RequestPart MultipartFile file
+            @RequestPart MultipartFile file,
+            @RequestParam(defaultValue = "true")
+            boolean analyze
     ) {
         return chatFileService.upload(
                 roomId,
-                file
+                file,
+                analyze
         );
     }
 

@@ -35,7 +35,10 @@ public class VideoShortsGenerateTool implements AgentTool {
                             + "명시적으로 요청한 경우에만 사용합니다. "
                             + "영상의 특정 시간대 내용을 설명하거나 분석해 달라는 요청에는 사용하지 않습니다. "
                             + "사용자가 여러 개의 쇼츠를 요청한 경우 반드시 count에 요청한 개수를 지정하고 "
-                            + "이 도구를 한 번만 호출합니다.",
+                            + "이 도구를 한 번만 호출합니다."
+                            + "사용자가 첨부 GIF 합성을 요청하면 gifFileId와 "
+                            + "GIF 크기, 위치, 표시 시간, 반복 재생 옵션을 지정합니다. "
+                            + "영상 fileId와 GIF fileId를 혼동하지 않습니다.",
                     Map.of(
                             "fileId",
                             new ToolParameter(
@@ -58,6 +61,49 @@ public class VideoShortsGenerateTool implements AgentTool {
                                             + "사용자가 개수를 지정하지 않으면 1개를 생성합니다. "
                                             + "여러 개를 요청한 경우 도구를 반복 호출하지 말고 "
                                             + "이 값에 요청한 개수를 지정합니다.",
+                                    false
+                            ),
+                            "gifFileId",
+                            new ToolParameter(
+                                    "string",
+                                    "쇼츠 영상에 합성할 첨부 GIF 파일의 fileId입니다. "
+                                            + "사용자가 GIF 합성을 요청한 경우에만 지정합니다. "
+                                            + "현재 첨부 파일 정보에 제공된 GIF의 fileId를 사용합니다.",
+                                    false
+                            ),
+                            "gifWidth",
+                            new ToolParameter(
+                                    "number",
+                                    "GIF의 가로 크기(px)입니다. 기본값은 200입니다.",
+                                    false
+                            ),
+                            "gifPosition",
+                            new ToolParameter(
+                                    "string",
+                                    "GIF 표시 위치입니다. "
+                                            + "TOP_LEFT, TOP_CENTER, TOP_RIGHT, CENTER, "
+                                            + "BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT 중 선택합니다. "
+                                            + "기본값은 TOP_RIGHT입니다.",
+                                    false
+                            ),
+                            "gifStartSeconds",
+                            new ToolParameter(
+                                    "number",
+                                    "생성되는 쇼츠 기준 GIF 표시 시작 시간(초)입니다. "
+                                            + "기본값은 0입니다.",
+                                    false
+                            ),
+                            "gifEndSeconds",
+                            new ToolParameter(
+                                    "number",
+                                    "생성되는 쇼츠 기준 GIF 표시 종료 시간(초)입니다. "
+                                            + "지정하지 않으면 쇼츠 목표 길이까지 표시합니다.",
+                                    false
+                            ),
+                            "gifLoop",
+                            new ToolParameter(
+                                    "boolean",
+                                    "GIF 애니메이션 반복 재생 여부입니다. 기본값은 true입니다.",
                                     false
                             )
                     )
@@ -143,12 +189,46 @@ public class VideoShortsGenerateTool implements AgentTool {
                     title
             );
 
+            String gifFileId =
+                    getStringArgument(arguments, "gifFileId");
+
+            int gifWidth =
+                    Math.toIntExact(
+                            getLongArgument(arguments, "gifWidth", 200L)
+                    );
+
+            String gifPosition =
+                    getStringArgument(arguments, "gifPosition");
+
+            long gifStartSeconds =
+                    getLongArgument(arguments, "gifStartSeconds", 0L);
+
+            long gifEndSeconds =
+                    getLongArgument(
+                            arguments,
+                            "gifEndSeconds",
+                            durationSeconds
+                    );
+
+            boolean gifLoop =
+                    Boolean.parseBoolean(
+                            String.valueOf(
+                                    arguments.getOrDefault("gifLoop", true)
+                            )
+                    );
+
             List<Path> outputPaths =
                     videoShortsGenerator.generate(
                             fileId,
                             targetDurationMillis,
                             targetCount,
-                            title
+                            title,
+                            gifFileId,
+                            gifWidth,
+                            gifPosition,
+                            gifStartSeconds,
+                            gifEndSeconds,
+                            gifLoop
                     );
 
             log.info(

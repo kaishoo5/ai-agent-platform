@@ -8,7 +8,7 @@ import {
     useState,
 } from "react";
 
-import {cancelChatFileAnalysis, streamFileAnalysisProgress, uploadChatFile,} from "../../api/chatApi";
+import {cancelChatFileAnalysis, getChatFiles, streamFileAnalysisProgress, uploadChatFile,} from "../../api/chatApi";
 import {streamChat} from "../../services/chatStreamService";
 import {useChatStore} from "../../store/chatStore";
 import type {ChatMessage} from "../../types/chat";
@@ -301,6 +301,15 @@ function ChatInput() {
             fileName: string;
         } | null>(null);
 
+    const playbackFileInputRef =
+        useRef<HTMLInputElement | null>(null);
+
+    const [isPlaybackUploading, setIsPlaybackUploading] =
+        useState(false);
+
+    const playbackUploadingRef =
+        useRef(false);
+
     useEffect(() => {
         if (isGenerating) {
             return;
@@ -524,6 +533,107 @@ function ChatInput() {
         );
     };
 
+    const handlePlaybackFileChange = async (
+        event: ChangeEvent<HTMLInputElement>,
+    ): Promise<void> => {
+        const file =
+            event.currentTarget.files?.[0];
+
+        event.currentTarget.value = "";
+
+        if (
+            !file
+            || isGenerating
+            || playbackUploadingRef.current
+        ) {
+            return;
+        }
+
+        const extension =
+            file.name
+                .split(".")
+                .pop()
+                ?.toLowerCase() ?? "";
+
+        if (!VIDEO_EXTENSIONS.has(extension)) {
+            setFileError(
+                "MP4 또는 MKV 영상만 업로드할 수 있습니다.",
+            );
+
+            return;
+        }
+
+        if (file.size === 0) {
+            setFileError(
+                "비어 있는 영상 파일입니다.",
+            );
+
+            return;
+        }
+
+        if (file.size > MAX_VIDEO_FILE_SIZE) {
+            setFileError(
+                "영상 파일은 최대 4GB까지 업로드할 수 있습니다.",
+            );
+
+            return;
+        }
+
+        playbackUploadingRef.current = true;
+
+        setFileError(null);
+        setIsPlaybackUploading(true);
+
+        try {
+            const targetRoomId =
+                activeRoomId
+                ?? await createRoom();
+
+            await uploadChatFile(
+                targetRoomId,
+                file,
+                false,
+            );
+
+            const files =
+                await getChatFiles(
+                    targetRoomId,
+                );
+
+            useChatStore
+                .getState()
+                .replaceFiles(
+                    targetRoomId,
+                    files,
+                );
+
+        } catch (error) {
+            console.error(
+                "재생 전용 영상 업로드 실패",
+                error,
+            );
+
+            setFileError(
+                "영상 업로드에 실패했습니다.",
+            );
+        } finally {
+            playbackUploadingRef.current = false;
+
+            setIsPlaybackUploading(false);
+        }
+    };
+
+    const handlePlaybackFileButtonClick = (): void => {
+        if (
+            isGenerating
+            || playbackUploadingRef.current
+        ) {
+            return;
+        }
+
+        playbackFileInputRef.current?.click();
+    };
+
     const handleFileButtonClick = (): void => {
         if (isGenerating) {
             return;
@@ -737,6 +847,7 @@ function ChatInput() {
         if (
             !trimmedInput
             || isGenerating
+            || playbackUploadingRef.current
         ) {
             return;
         }
@@ -1053,6 +1164,20 @@ function ChatInput() {
                 onChange={handleFileChange}
             />
 
+            <input
+                ref={playbackFileInputRef}
+                type="file"
+                className="file-input-hidden"
+                accept=".mp4,.mkv"
+                disabled={
+                    isGenerating
+                    || isPlaybackUploading
+                }
+                onChange={(event) => {
+                    void handlePlaybackFileChange(event);
+                }}
+            />
+
             {isDraggingFile && !isGenerating && (
                 <div
                     className="file-drop-overlay"
@@ -1105,6 +1230,12 @@ function ChatInput() {
                                             <span className="composer-file-size">
                                                 {formatFileSize(
                                                     file.size,
+                                                )}
+
+                                                {file.status === "PLAYBACK_ONLY" && (
+                                                    <span className="composer-playback-status">
+                                                        재생 전용
+                                                    </span>
                                                 )}
                                             </span>
                                         </div>
@@ -1285,6 +1416,46 @@ function ChatInput() {
                             +
                         </button>
 
+                        <button
+                            type="button"
+                            className="composer-playback-upload-button"
+                            disabled={
+                                isGenerating
+                                || isPlaybackUploading
+                            }
+                            onClick={handlePlaybackFileButtonClick}
+                            title="AI 분석 없이 영상 업로드"
+                            aria-label="재생 전용 영상 업로드"
+                        >
+                            <svg
+                                width="18"
+                                height="18"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.7"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                            >
+                                <rect
+                                    x="3"
+                                    y="5"
+                                    width="14"
+                                    height="14"
+                                    rx="2"
+                                />
+
+                                <path d="m17 10 4-3v10l-4-3"/>
+                            </svg>
+
+                            <span>
+                                {isPlaybackUploading
+                                    ? "업로드 중..."
+                                    : "영상 업로드"}
+                            </span>
+                        </button>
+
                         <span className="composer-file-hint">
                             TXT · PDF · DOCX · XLSX · Image · MP4 · mkv
                         </span>
@@ -1307,7 +1478,10 @@ function ChatInput() {
                                 <button
                                     type="button"
                                     className="composer-send-button"
-                                    disabled={!input.trim()}
+                                    disabled={
+                                        !input.trim()
+                                        || isPlaybackUploading
+                                    }
                                     onClick={() => {
                                         void sendMessage();
                                     }}

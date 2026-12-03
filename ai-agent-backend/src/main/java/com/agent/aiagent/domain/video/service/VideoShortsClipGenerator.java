@@ -1,6 +1,7 @@
 package com.agent.aiagent.domain.video.service;
 
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
+import com.agent.aiagent.domain.video.model.VideoGifOverlay;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -43,6 +44,17 @@ public class VideoShortsClipGenerator {
             String originalFileName,
             String title
     ) {
+        return generate(videoPath, segment, subtitlePath, originalFileName, title, null);
+    }
+
+    public Path generate(
+            Path videoPath,
+            VideoHighlightSegment segment,
+            Path subtitlePath,
+            String originalFileName,
+            String title,
+            VideoGifOverlay gifOverlay
+    ) {
         validate(videoPath, segment);
 
         Path normalizedVideoPath = videoPath.toAbsolutePath().normalize();
@@ -71,23 +83,37 @@ public class VideoShortsClipGenerator {
             command.add("-i");
             command.add(normalizedVideoPath.toString());
 
-            if (titleImagePath == null) {
-                command.add("-vf");
-                command.add(createVideoFilter(normalizedSubtitlePath));
-            } else {
-                // PNG를 영상 끝까지 반복해 제목이 중간에 사라지지 않게 한다.
+            int nextInputIndex = 1;
+            int titleInputIndex = -1;
+            int gifInputIndex = -1;
+
+            if (titleImagePath != null) {
+                titleInputIndex = nextInputIndex++;
                 command.add("-loop");
                 command.add("1");
                 command.add("-i");
                 command.add(titleImagePath.toString());
+            }
 
+            if (gifOverlay != null && gifOverlay.startSeconds() < durationSeconds) {
+                gifInputIndex = nextInputIndex++;
+                if (gifOverlay.loop()) {
+                    command.add("-stream_loop");
+                    command.add("-1");
+                }
+                command.add("-ignore_loop");
+                command.add("1");
+                command.add("-i");
+                command.add(gifOverlay.gifPath().toString());
+            }
+
+            if (titleInputIndex < 0 && gifInputIndex < 0) {
+                command.add("-vf");
+                command.add(createVideoFilter(normalizedSubtitlePath));
+            } else {
                 command.add("-filter_complex");
-                command.add(
-                        "[0:v]"
-                                + createVideoFilter(normalizedSubtitlePath)
-                                + "[base];"
-                                + "[base][1:v]overlay=(W-w)/2:80:shortest=1[v]"
-                );
+                command.add(createOverlayFilter(normalizedSubtitlePath,
+                        titleInputIndex, gifInputIndex, gifOverlay));
                 command.add("-map");
                 command.add("[v]");
                 command.add("-map");
@@ -122,6 +148,7 @@ public class VideoShortsClipGenerator {
                     outputPath
             );
 
+            log.info("쇼츠 FFmpeg 명령어: {}", command);
             executeCommand(command);
 
             if (!Files.exists(outputPath)) {
@@ -151,6 +178,42 @@ public class VideoShortsClipGenerator {
         } finally {
             deleteIfExists(titleImagePath);
         }
+    }
+
+    private String createOverlayFilter(
+            Path subtitlePath,
+            int titleInputIndex,
+            int gifInputIndex,
+            VideoGifOverlay gifOverlay
+    ) {
+        StringBuilder filter = new StringBuilder("[0:v]")
+                .append(createVideoFilter(subtitlePath)).append("[base];");
+        String currentLabel = "base";
+
+        if (titleInputIndex >= 0) {
+            filter.append("[").append(currentLabel).append("][")
+                    .append(titleInputIndex).append(":v]")
+                    .append("overlay=(W-w)/2:80:shortest=1[withTitle];");
+            currentLabel = "withTitle";
+        }
+
+        if (gifInputIndex >= 0 && gifOverlay != null) {
+            filter.append("[").append(gifInputIndex).append(":v]")
+                    .append("format=rgba,scale=").append(gifOverlay.width())
+                    .append(":-1,setpts=PTS-STARTPTS+")
+                    .append(gifOverlay.startSeconds()).append("/TB[gif];");
+            filter.append("[").append(currentLabel).append("][gif]")
+                    .append("overlay=x=").append(gifOverlay.x())
+                    .append(":y=").append(gifOverlay.y())
+                    .append(":shortest=0:eof_action=pass:repeatlast=0")
+                    .append(":enable='gte(t,").append(gifOverlay.startSeconds())
+                    .append(")*lt(t,").append(gifOverlay.endSeconds())
+                    .append(")'[withGif];");
+            currentLabel = "withGif";
+        }
+
+        return filter.append("[").append(currentLabel)
+                .append("]format=yuv420p[v]").toString();
     }
 
     private String createVideoFilter(

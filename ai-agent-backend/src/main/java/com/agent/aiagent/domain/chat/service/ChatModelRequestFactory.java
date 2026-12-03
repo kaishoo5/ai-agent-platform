@@ -83,9 +83,21 @@ public class ChatModelRequestFactory {
                         attachmentContext.documentFileIds()
                 );
 
-        String videoToolName = detectVideoEditTool(request);
+        String videoToolName =
+                detectGifShortsGenerationTool(
+                        request,
+                        attachmentContext.documentFileIds()
+                );
+
         if (videoToolName == null) {
-            videoToolName = detectVideoGenerationTool(request, attachmentContext.documentFileIds());
+            videoToolName = detectVideoEditTool(request);
+        }
+
+        if (videoToolName == null) {
+            videoToolName = detectVideoGenerationTool(
+                    request,
+                    attachmentContext.documentFileIds()
+            );
         }
 
         final String selectedVideoToolName = videoToolName;
@@ -170,15 +182,57 @@ public class ChatModelRequestFactory {
                         도구 결과가 성공하기 전에는 편집이 완료됐다고 답하지 마세요.
                         """));
             } else {
-                directedMessages.add(new ChatModelMessage("system", """
-                        [현재 요청의 영상 생성 실행]
-                        사용자가 첨부한 영상으로 결과 영상을 만들어 달라고 명확히 요청했습니다.
-                        지금 제공된 영상 생성 도구를 호출하세요. 도구 호출 없이 생성 불가능하다고 답하지 마세요.
-                        episodeFileIds/fileId는 현재 첨부파일 컨텍스트에 있는 실제 ID만 사용하세요.
-                        이전 대화 요약이나 메모리에 나온 영상 파일명은 이번 실행 결과가 아닙니다.
-                        실제 도구 결과를 확인하기 전에는 성공했다고 답하지 마세요.
-                        모드, 길이, 회차 순서, 쇼츠 개수 등은 현재 사용자 요청을 우선하세요.
-                        """));
+                directedMessages.add(
+                        new ChatModelMessage(
+                                "system",
+                                """
+                                [현재 요청의 영상 생성 실행]
+                
+                                사용자가 첨부한 영상으로 결과 영상을 만들어 달라고
+                                명확히 요청했습니다.
+                
+                                지금 제공된 영상 생성 도구를 호출하세요.
+                                도구 호출 없이 생성 불가능하다고 답하지 마세요.
+                
+                                episodeFileIds/fileId는 현재 첨부파일 컨텍스트에
+                                있는 실제 ID만 사용하세요.
+                
+                                이전 대화 요약이나 메모리에 나온 영상 파일명은
+                                이번 실행 결과가 아닙니다.
+                
+                                실제 도구 결과를 확인하기 전에는
+                                성공했다고 답하지 마세요.
+                
+                                모드, 길이, 회차 순서, 쇼츠 개수 등은
+                                현재 사용자 요청을 우선하세요.
+                
+                                [GIF 애니메이션 합성]
+                
+                                video_shorts_generate 도구를 사용하는 경우,
+                                사용자가 첨부 GIF의 합성을 요청했다면
+                                다음 규칙을 적용하세요.
+                
+                                - fileId는 원본 영상 파일의 ID입니다.
+                                - gifFileId는 extension이 gif인 파일의 ID입니다.
+                                - 두 파일의 ID를 혼동하지 마세요.
+                                - 존재하지 않는 파일 ID를 생성하지 마세요.
+                                - 원본 영상이 여러 개이고 대상이 불명확하면
+                                  사용자에게 대상 영상을 확인하세요.
+                                - gifWidth는 GIF 가로 크기(px)입니다.
+                                - gifPosition은 GIF 표시 위치입니다.
+                                - gifStartSeconds는 쇼츠 기준 표시 시작 시간입니다.
+                                - gifEndSeconds는 쇼츠 기준 표시 종료 시간입니다.
+                                - gifLoop는 반복 재생 여부입니다.
+                                - 크기 미지정 시 200px을 사용하세요.
+                                - 위치 미지정 시 TOP_RIGHT를 사용하세요.
+                                - 시작 시간 미지정 시 0초를 사용하세요.
+                                - 종료 시간 미지정 시 쇼츠 목표 길이를 사용하세요.
+                                - 반복 여부 미지정 시 true를 사용하세요.
+                                - GIF 합성을 요청하지 않았다면
+                                  gifFileId를 전달하지 마세요.
+                                """
+                        )
+                );
             }
             messages = List.copyOf(directedMessages);
         }
@@ -195,6 +249,45 @@ public class ChatModelRequestFactory {
                 messageContext.sources(),
                 attachmentContext.documentFileIds()
         );
+    }
+
+    private String detectGifShortsGenerationTool(
+            ChatRequest request,
+            List<String> fileIds
+    ) {
+        if (fileIds == null || fileIds.isEmpty()) {
+            return null;
+        }
+
+        boolean hasGif =
+                fileIds.stream()
+                        .map(fileId ->
+                                chatFileRepository
+                                        .findByIdAndRoomId(
+                                                fileId,
+                                                request.getRoomId()
+                                        )
+                                        .orElse(null)
+                        )
+                        .anyMatch(file ->
+                                file != null
+                                        && "gif".equalsIgnoreCase(
+                                        file.getExtension()
+                                )
+                        );
+
+        if (!hasGif) {
+            return null;
+        }
+
+        String generationTool =
+                detectVideoGenerationTool(request, fileIds);
+
+        if ("video_shorts_generate".equals(generationTool)) {
+            return generationTool;
+        }
+
+        return null;
     }
 
     private String detectVideoEditTool(ChatRequest request) {

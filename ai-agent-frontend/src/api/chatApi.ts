@@ -218,7 +218,8 @@ export type ChatFileStatus =
     | "ANALYZING"
     | "COMPLETED"
     | "FAILED"
-    | "CANCELLED";
+    | "CANCELLED"
+    | "PLAYBACK_ONLY";
 
 export interface ChatFileUploadResponse {
     id: string;
@@ -233,6 +234,7 @@ export interface ChatFileUploadResponse {
 export async function uploadChatFile(
     roomId: string,
     file: File,
+    analyze: boolean = true,
 ): Promise<ChatFileUploadResponse> {
     const formData = new FormData();
 
@@ -246,10 +248,16 @@ export async function uploadChatFile(
         file,
     );
 
-    const response = await axios.post<ChatFileUploadResponse>(
-        `${API_BASE_URL}/api/files`,
-        formData,
+    formData.append(
+        "analyze",
+        String(analyze),
     );
+
+    const response =
+        await axios.post<ChatFileUploadResponse>(
+            `${API_BASE_URL}/api/files`,
+            formData,
+        );
 
     return response.data;
 }

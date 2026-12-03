@@ -235,6 +235,60 @@
     text-decoration: underline;
 }
 
+/* =========================================================
+   PLAYBACK ONLY UPLOAD
+   ========================================================= */
+
+.composer-playback-upload-button {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid rgba(100, 134, 206, 0.35);
+    border-radius: 8px;
+    background: rgba(100, 134, 206, 0.08);
+    color: #6486ce;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+            background 0.15s ease,
+            border-color 0.15s ease;
+}
+
+.composer-playback-upload-button:hover:not(:disabled) {
+    border-color: rgba(100, 134, 206, 0.7);
+    background: rgba(100, 134, 206, 0.18);
+}
+
+.composer-playback-upload-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.composer-playback-status {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: rgba(100, 134, 206, 0.12);
+    color: #6486ce;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.2;
+}
+
+@media (max-width: 640px) {
+    .composer-playback-upload-button {
+        padding: 0 7px;
+        font-size: 11px;
+    }
+}
 
 /* =========================================================
    MOBILE

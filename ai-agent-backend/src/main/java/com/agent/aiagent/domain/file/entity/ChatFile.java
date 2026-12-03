@@ -78,6 +78,10 @@ public class ChatFile {
         this.status = ChatFileStatus.COMPLETED;
     }
 
+    public void markPlaybackOnly() {
+        this.status = ChatFileStatus.PLAYBACK_ONLY;
+    }
+
     public void markFailed() {
         this.status = ChatFileStatus.FAILED;
     }
