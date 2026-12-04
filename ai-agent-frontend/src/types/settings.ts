@@ -7,6 +7,8 @@ export interface RuntimeSettings {
     embeddingModel: string;
     installedModels: string[];
     geminiModels: string[];
+    titleFont: string;
+    subtitleFont: string;
 }
 
 export interface ModelSettingsUpdateRequest {
@@ -15,6 +17,18 @@ export interface ModelSettingsUpdateRequest {
     embeddingModel: string;
 }
 
+export interface VideoSettingsUpdateRequest {
+    titleFont: string;
+    subtitleFont: string;
+}
+
+export interface VideoFont {
+    id: string;
+    family: string;
+    fullName: string;
+    postScriptName: string;
+    fileName: string;
+}
 
 export interface AgentMemory {
     id: string;

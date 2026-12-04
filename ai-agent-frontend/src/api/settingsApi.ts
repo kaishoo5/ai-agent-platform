@@ -5,6 +5,8 @@ import type {
     AgentMemoryUpdateRequest,
     ModelSettingsUpdateRequest,
     RuntimeSettings,
+    VideoFont,
+    VideoSettingsUpdateRequest,
 } from "../types/settings";
 
 export async function getRuntimeSettings(): Promise<RuntimeSettings> {
@@ -26,6 +28,24 @@ export async function updateModelSettings(
     return response.data;
 }
 
+export async function getVideoFonts(): Promise<VideoFont[]> {
+    const response = await api.get<VideoFont[]>(
+        "/api/settings/video/fonts",
+    );
+
+    return response.data;
+}
+
+export async function updateVideoSettings(
+    request: VideoSettingsUpdateRequest,
+): Promise<RuntimeSettings> {
+    const response = await api.put<RuntimeSettings>(
+        "/api/settings/video",
+        request,
+    );
+
+    return response.data;
+}
 
 export async function getAgentMemories(): Promise<AgentMemory[]> {
     const response = await api.get<AgentMemory[]>(

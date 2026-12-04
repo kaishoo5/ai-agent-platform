@@ -11,6 +11,7 @@ import {
     updateModelSettings,
 } from "../../api/settingsApi";
 import type {AgentMemory, RuntimeSettings} from "../../types/settings";
+import VideoSettingsSection from "./VideoSettingsSection.tsx";
 
 function SettingsPage() {
     const [settings, setSettings] =
@@ -727,6 +728,22 @@ function SettingsPage() {
                             </div>
                         )}
                     </section>
+
+                    <VideoSettingsSection
+                        settings={settings}
+                        disabled={isLoading || isSaving}
+                        onSaved={(response) => {
+                            setSettings((previous) =>
+                                previous
+                                    ? {
+                                        ...previous,
+                                        titleFont: response.titleFont,
+                                        subtitleFont: response.subtitleFont,
+                                    }
+                                    : response,
+                            );
+                        }}
+                    />
 
                     <section className="settings-section">
                         <div className="settings-section-heading">

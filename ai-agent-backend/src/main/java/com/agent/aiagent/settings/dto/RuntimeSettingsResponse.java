@@ -10,6 +10,8 @@ public record RuntimeSettingsResponse(
         String visionModel,
         String embeddingModel,
         List<String> installedModels,
-        List<String> geminiModels
+        List<String> geminiModels,
+        String titleFont,
+        String subtitleFont
 ) {
 }

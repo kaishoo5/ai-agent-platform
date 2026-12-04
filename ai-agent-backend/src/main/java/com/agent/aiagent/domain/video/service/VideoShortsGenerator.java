@@ -9,6 +9,7 @@ import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
 import com.agent.aiagent.domain.video.model.VideoGifOverlay;
 import com.agent.aiagent.domain.video.model.VideoFont;
+import com.agent.aiagent.settings.service.VideoSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,7 @@ public class VideoShortsGenerator {
 
     private final VideoFontService videoFontService;
     private final VideoAssStyleService videoAssStyleService;
+    private final VideoSettingsService videoSettingsService;
 
     private Path archiveSubtitle(
             Path subtitlePath,
@@ -200,12 +202,18 @@ public class VideoShortsGenerator {
                 gifLoop
         );
 
-        // 영상 분석 및 생성 전에 요청한 폰트의 유효성을 검증한다.
+        // 사용자 지정 폰트 및 영상 기본 설정을 적용한다.
         VideoFont selectedTitleFont =
-                resolveFont(titleFont);
+                resolveFont(
+                        titleFont,
+                        videoSettingsService.getTitleFont()
+                );
 
         VideoFont selectedSubtitleFont =
-                resolveFont(subtitleFont);
+                resolveFont(
+                        subtitleFont,
+                        videoSettingsService.getSubtitleFont()
+                );
 
         log.info(
                 "쇼츠 폰트 설정 완료. titleFont={}, subtitleFont={}",
@@ -466,15 +474,62 @@ public class VideoShortsGenerator {
         return outputPaths;
     }
 
-    private VideoFont resolveFont(String fontName) {
+    private VideoFont resolveFont(
+            String requestedFont,
+            String defaultFont
+    ) {
 
-        if (!StringUtils.hasText(fontName)) {
-            return null;
+        // 1. 사용자가 직접 지정한 폰트
+        if (StringUtils.hasText(requestedFont)) {
+
+            VideoFont font = videoFontService.requireFont(
+                    requestedFont.trim()
+            );
+
+            log.info(
+                    "사용자 지정 영상 폰트 적용. font={}",
+                    font.fullName()
+            );
+
+            return font;
         }
 
-        return videoFontService.requireFont(
-                fontName.trim()
-        );
+        // 2. 설정 화면에서 지정한 기본 폰트
+        if (StringUtils.hasText(defaultFont)) {
+
+            try {
+
+                VideoFont font = videoFontService
+                        .findFont(defaultFont.trim())
+                        .orElse(null);
+
+                if (font != null) {
+
+                    log.info(
+                            "영상 기본 설정 폰트 적용. font={}",
+                            font.fullName()
+                    );
+
+                    return font;
+                }
+
+            } catch (IllegalArgumentException e) {
+
+                log.warn(
+                        "영상 기본 설정 폰트 검색 실패. font={}, message={}",
+                        defaultFont,
+                        e.getMessage()
+                );
+            }
+
+            log.warn(
+                    "설정된 영상 폰트를 사용할 수 없어 시스템 기본 폰트를 적용합니다. font={}",
+                    defaultFont
+            );
+        }
+
+        // 3. 기존 시스템 기본 폰트
+        return null;
     }
 
     private VideoGifOverlay resolveGifOverlay(

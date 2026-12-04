@@ -3,6 +3,7 @@ package com.agent.aiagent.settings.service;
 import com.agent.aiagent.infra.ollama.OllamaConfig;
 import com.agent.aiagent.settings.dto.ModelSettingsUpdateRequest;
 import com.agent.aiagent.settings.dto.RuntimeSettingsResponse;
+import com.agent.aiagent.settings.dto.VideoSettingsUpdateRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -19,20 +20,25 @@ public class RuntimeSettingsService {
 
     private final WebClient ollamaWebClient;
     private final ModelSettingsService modelSettingsService;
+    private final VideoSettingsService videoSettingsService;
     private final String geminiModel;
 
     public RuntimeSettingsService(
             WebClient ollamaWebClient,
             ModelSettingsService modelSettingsService,
+            VideoSettingsService videoSettingsService,
             @Value("${gemini.api.model}") String geminiModel
     ) {
         this.ollamaWebClient = ollamaWebClient;
         this.modelSettingsService = modelSettingsService;
+        this.videoSettingsService = videoSettingsService;
         this.geminiModel = geminiModel;
     }
 
     public RuntimeSettingsResponse getRuntimeSettings() {
-        List<String> installedModels = getInstalledModels();
+
+        List<String> installedModels =
+                getInstalledModels();
 
         return createResponse(installedModels);
     }
@@ -40,7 +46,9 @@ public class RuntimeSettingsService {
     public RuntimeSettingsResponse updateModels(
             ModelSettingsUpdateRequest request
     ) {
-        List<String> installedModels = getInstalledModels();
+
+        List<String> installedModels =
+                getInstalledModels();
 
         modelSettingsService.updateModels(
                 request,
@@ -50,9 +58,21 @@ public class RuntimeSettingsService {
         return createResponse(installedModels);
     }
 
+    public RuntimeSettingsResponse updateVideoSettings(
+            VideoSettingsUpdateRequest request
+    ) {
+
+        videoSettingsService.updateVideoSettings(
+                request
+        );
+
+        return getRuntimeSettings();
+    }
+
     private RuntimeSettingsResponse createResponse(
             List<String> installedModels
     ) {
+
         String ollamaStatus =
                 installedModels == null ? "DOWN" : "UP";
 
@@ -74,12 +94,16 @@ public class RuntimeSettingsService {
                 installedModels == null
                         ? List.of()
                         : installedModels,
-                geminiModels
+                geminiModels,
+                videoSettingsService.getTitleFont(),
+                videoSettingsService.getSubtitleFont()
         );
     }
 
     private List<String> getInstalledModels() {
+
         try {
+
             JsonNode response = ollamaWebClient.get()
                     .uri("/api/tags")
                     .retrieve()
@@ -96,10 +120,13 @@ public class RuntimeSettingsService {
                 return List.of();
             }
 
-            List<String> installedModels = new ArrayList<>();
+            List<String> installedModels =
+                    new ArrayList<>();
 
             models.forEach(model -> {
-                String name = model.path("name").asText("");
+
+                String name =
+                        model.path("name").asText("");
 
                 if (!name.isBlank()) {
                     installedModels.add(name);
@@ -109,6 +136,7 @@ public class RuntimeSettingsService {
             return installedModels;
 
         } catch (Exception e) {
+
             log.warn(
                     "Ollama 상태 확인에 실패했습니다. endpoint={}, message={}",
                     OllamaConfig.OLLAMA_BASE_URL,

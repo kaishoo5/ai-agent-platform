@@ -39,10 +39,14 @@ public class VideoShortsGenerateTool implements AgentTool {
                             + "사용자가 첨부 GIF 합성을 요청하면 gifFileId와 "
                             + "GIF 크기, 위치, 표시 시간, 반복 재생 옵션을 지정합니다. "
                             + "영상 fileId와 GIF fileId를 혼동하지 않습니다. "
-                            + "사용자가 제목 폰트를 지정하면 titleFont에 전달합니다. "
-                            + "사용자가 자막 폰트를 지정하면 subtitleFont에 전달합니다. "
-                            + "폰트 이름은 사용자가 지정한 이름 또는 조회된 실제 폰트 이름이나 ID를 사용합니다. "
-                            + "폰트를 지정하지 않은 경우 해당 파라미터를 생략합니다. "
+                            + "제목 폰트와 자막 폰트는 선택적 파라미터입니다. "
+                            + "현재 사용자 요청에서 특정 폰트 이름을 명시한 경우에만 "
+                            + "titleFont 또는 subtitleFont에 해당 이름을 전달합니다. "
+                            + "폰트를 지정하지 않았거나 설정된 기본 폰트 사용을 요청한 경우 "
+                            + "해당 폰트 파라미터를 반드시 생략합니다. "
+                            + "이전 대화, 대화 요약, Agent Memory에 포함된 폰트를 "
+                            + "현재 요청에 임의로 재사용하지 않습니다. "
+                            + "기본 폰트 선택은 Backend의 영상 설정에서 처리합니다. "
                             + "제목 폰트와 자막 폰트를 서로 혼동하지 않습니다.",
                     Map.ofEntries(
                             Map.entry(
@@ -133,10 +137,12 @@ public class VideoShortsGenerateTool implements AgentTool {
                                     "titleFont",
                                     new ToolParameter(
                                             "string",
-                                            "사용자가 지정한 제목 폰트 이름 원문. "
+                                            "현재 사용자 요청에서 명시적으로 지정한 제목 폰트 이름 원문. "
                                                     + "별칭 및 부분 이름도 그대로 전달한다. "
                                                     + "접두어 또는 접미어를 임의로 추가하지 않는다. "
-                                                    + "사용자가 지정한 경우 반드시 전달한다.",
+                                                    + "현재 요청에 특정 폰트 이름이 없거나 "
+                                                    + "설정된 기본 폰트 사용을 요청하면 반드시 생략한다. "
+                                                    + "이전 대화 및 Agent Memory의 폰트를 재사용하지 않는다.",
                                             false
                                     )
                             ),
@@ -144,10 +150,12 @@ public class VideoShortsGenerateTool implements AgentTool {
                                     "subtitleFont",
                                     new ToolParameter(
                                             "string",
-                                            "사용자가 지정한 자막 폰트 이름 원문. "
+                                            "현재 사용자 요청에서 명시적으로 지정한 자막 폰트 이름 원문. "
                                                     + "별칭 및 부분 이름도 그대로 전달한다. "
                                                     + "접두어 또는 접미어를 임의로 추가하지 않는다. "
-                                                    + "사용자가 지정한 경우 반드시 전달한다.",
+                                                    + "현재 요청에 특정 폰트 이름이 없거나 "
+                                                    + "설정된 기본 폰트 사용을 요청하면 반드시 생략한다. "
+                                                    + "이전 대화 및 Agent Memory의 폰트를 재사용하지 않는다.",
                                             false
                                     )
                             )

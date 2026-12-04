@@ -690,6 +690,84 @@
     background: #2a303a;
 }
 
+/* =========================================================
+   VIDEO CONFIGURATION
+   ========================================================= */
+
+.settings-video-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+
+.settings-video-toolbar input {
+    width: 280px;
+    max-width: 100%;
+    min-width: 0;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 11px;
+    border: 1px solid #343a45;
+    border-radius: 7px;
+    outline: none;
+    color: #edf0f4;
+    background: #15181e;
+    font-size: 11px;
+}
+
+.settings-video-toolbar input::placeholder {
+    color: var(--theme-text-muted);
+}
+
+.settings-video-toolbar input:focus {
+    border-color: #566171;
+    box-shadow: 0 0 0 2px rgba(86, 97, 113, 0.14);
+}
+
+.settings-video-toolbar input:disabled {
+    opacity: 0.55;
+}
+
+.settings-video-toolbar > span {
+    flex: 0 0 auto;
+    color: var(--theme-text-muted);
+    font-size: 10px;
+}
+
+.settings-video-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.settings-video-footer > span {
+    color: var(--theme-text-muted);
+    font-size: 10px;
+    line-height: 1.6;
+}
+
+.settings-video-footer > button {
+    flex: 0 0 auto;
+}
+
+@media (max-width: 720px) {
+    .settings-video-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .settings-video-toolbar input {
+        width: 100%;
+    }
+
+    .settings-video-footer {
+        align-items: flex-start;
+    }
+}
+
 @media (max-width: 720px) {
     .settings-memory-item {
         flex-direction: column;
