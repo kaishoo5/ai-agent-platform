@@ -411,7 +411,13 @@ public class VideoShortsGenerator {
                                                 generatedTitle,
                                                 archivedSubtitle == null
                                                         ? null
-                                                        : archivedSubtitle.toString()
+                                                        : archivedSubtitle.toString(),
+                                                selectedTitleFont == null
+                                                        ? null
+                                                        : selectedTitleFont.postScriptName(),
+                                                selectedSubtitleFont == null
+                                                        ? null
+                                                        : selectedSubtitleFont.postScriptName()
                                         )
                                 );
 

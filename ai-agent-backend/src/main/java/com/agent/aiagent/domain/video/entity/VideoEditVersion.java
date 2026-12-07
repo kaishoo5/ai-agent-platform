@@ -10,7 +10,10 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "video_edit_version", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_video_edit_version_project_number", columnNames = {"project_id", "version_number"})
+        @UniqueConstraint(
+                name = "uk_video_edit_version_project_number",
+                columnNames = {"project_id", "version_number"}
+        )
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -41,14 +44,79 @@ public class VideoEditVersion {
     @Column(name = "subtitle_path", length = 1000)
     private String subtitlePath;
 
+    @Column(name = "title_font", length = 500)
+    private String titleFont;
+
+    @Column(name = "subtitle_font", length = 500)
+    private String subtitleFont;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    public VideoEditVersion(String projectId, int versionNumber, String outputPath,
-                            long startMillis, long endMillis, String title) {
-        if (versionNumber < 1 || startMillis < 0 || endMillis <= startMillis) {
-            throw new IllegalArgumentException("영상 편집 버전 또는 시간 구간이 올바르지 않습니다.");
+    public VideoEditVersion(
+            String projectId,
+            int versionNumber,
+            String outputPath,
+            long startMillis,
+            long endMillis,
+            String title
+    ) {
+        this(
+                projectId,
+                versionNumber,
+                outputPath,
+                startMillis,
+                endMillis,
+                title,
+                null,
+                null,
+                null
+        );
+    }
+
+    public VideoEditVersion(
+            String projectId,
+            int versionNumber,
+            String outputPath,
+            long startMillis,
+            long endMillis,
+            String title,
+            String subtitlePath
+    ) {
+        this(
+                projectId,
+                versionNumber,
+                outputPath,
+                startMillis,
+                endMillis,
+                title,
+                subtitlePath,
+                null,
+                null
+        );
+    }
+
+    public VideoEditVersion(
+            String projectId,
+            int versionNumber,
+            String outputPath,
+            long startMillis,
+            long endMillis,
+            String title,
+            String subtitlePath,
+            String titleFont,
+            String subtitleFont
+    ) {
+
+        if (versionNumber < 1
+                || startMillis < 0
+                || endMillis <= startMillis) {
+
+            throw new IllegalArgumentException(
+                    "영상 편집 버전 또는 시간 구간이 올바르지 않습니다."
+            );
         }
+
         this.id = UUID.randomUUID().toString();
         this.projectId = projectId;
         this.versionNumber = versionNumber;
@@ -56,17 +124,14 @@ public class VideoEditVersion {
         this.startMillis = startMillis;
         this.endMillis = endMillis;
         this.title = title;
-    }
-
-    public VideoEditVersion(String projectId, int versionNumber, String outputPath,
-                            long startMillis, long endMillis, String title,
-                            String subtitlePath) {
-        this(projectId, versionNumber, outputPath, startMillis, endMillis, title);
         this.subtitlePath = subtitlePath;
+        this.titleFont = titleFont;
+        this.subtitleFont = subtitleFont;
     }
 
     @PrePersist
     private void prePersist() {
+
         if (createdAt == null) {
             createdAt = LocalDateTime.now();
         }

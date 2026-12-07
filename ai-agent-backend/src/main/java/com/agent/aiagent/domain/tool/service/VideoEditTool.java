@@ -25,26 +25,65 @@ public class VideoEditTool implements AgentTool {
             "현재 채팅방에서 이미 생성한 쇼츠 영상을 수정합니다. "
                     + "첫 번째/두 번째 쇼츠는 targetIndex=1/2, 방금 만든 쇼츠는 target=latest로 지정하세요. "
                     + "정확한 projectId를 알고 있다면 projectId를 사용할 수 있습니다. "
-                    + "제목 변경은 change_title, 앞뒤 자르기는 trim_edges, 직전 편집 취소는 undo, 특정 버전 복원은 restore_version, 편집 이력 조회는 history, 자막 스타일 변경은 subtitle_style, 자막 문구 교체는 subtitle_replace, 자막 한 줄 삭제는 subtitle_delete, 자막 시간 조정은 subtitle_shift, 특정 자막만 수정하는 작업은 subtitle_selective입니다. "
+                    + "제목 변경은 change_title, "
+                    + "제목 및 자막 폰트 변경은 change_font, "
+                    + "앞뒤 자르기는 trim_edges, "
+                    + "직전 편집 취소는 undo, "
+                    + "특정 버전 복원은 restore_version, "
+                    + "편집 이력 조회는 history, "
+                    + "자막 스타일 변경은 subtitle_style, "
+                    + "자막 문구 교체는 subtitle_replace, "
+                    + "자막 한 줄 삭제는 subtitle_delete, "
+                    + "자막 시간 조정은 subtitle_shift, "
+                    + "특정 자막만 수정하는 작업은 subtitle_selective입니다. "
+                    + "폰트 변경 시 사용자가 변경을 요청한 폰트 인자만 전달하세요. "
+                    + "설정 화면의 기본 폰트는 DEFAULT, 시스템 기본 폰트는 SYSTEM_DEFAULT를 사용하세요. "
                     + "새 쇼츠를 처음 생성하는 요청에는 사용하지 않습니다.",
             Map.ofEntries(
-                    Map.entry("projectId", new ToolParameter("string", "알고 있는 경우에만 입력하는 편집 프로젝트 UUID", false)),
-                    Map.entry("targetIndex", new ToolParameter("number", "채팅방 내 생성 순서(1부터 시작). 첫 번째 쇼츠는 1", false)),
-                    Map.entry("target", new ToolParameter("string", "최근 생성한 쇼츠는 latest", false)),
-                    Map.entry("action", new ToolParameter("string", "change_title, trim_edges, undo, restore_version, history, subtitle_style, subtitle_replace, subtitle_delete, subtitle_shift, subtitle_selective 중 하나", true)),
-                    Map.entry("title", new ToolParameter("string", "change_title에서 사용할 새 제목", false)),
-                    Map.entry("trimStartSeconds", new ToolParameter("number", "앞부분에서 제거할 시간(초), 기본값 0", false)),
-                    Map.entry("trimEndSeconds", new ToolParameter("number", "뒷부분에서 제거할 시간(초), 기본값 0", false)),
-                    Map.entry("versionNumber", new ToolParameter("number", "restore_version에서 복원할 버전 번호", false)),
-                    Map.entry("subtitleIndex", new ToolParameter("number", "수정할 자막의 순서(1부터 시작). subtitleAtSeconds와 동시에 사용하지 않음", false)),
-                    Map.entry("subtitleAtSeconds", new ToolParameter("number", "수정할 자막이 나오는 쇼츠 재생 시점(초). subtitleIndex와 동시에 사용하지 않음", false)),
-                    Map.entry("subtitleOffsetSeconds", new ToolParameter("number", "자막 시간 이동(초). 늦추기는 양수, 앞당기기는 음수", false)),
-                    Map.entry("subtitleOldText", new ToolParameter("string", "교체할 기존 자막 문구 또는 삭제할 자막 한 줄의 전체 문장", false)),
-                    Map.entry("subtitleNewText", new ToolParameter("string", "교체 후 새 자막 문구", false)),
-                    Map.entry("subtitleColor", new ToolParameter("string", "자막 색상: yellow/red/white/blue/green/black/cyan/magenta 또는 #RRGGBB", false)),
-                    Map.entry("subtitleFontSize", new ToolParameter("number", "자막 글자 크기 8~200, 절대값", false)),
-                    Map.entry("subtitlePosition", new ToolParameter("string", "자막 위치: top, middle, bottom", false)),
-                    Map.entry("subtitleOutlineWidth", new ToolParameter("number", "자막 테두리 두께 0~20", false))
+                    Map.entry("projectId", new ToolParameter(
+                            "string", "알고 있는 경우에만 입력하는 편집 프로젝트 UUID", false)),
+                    Map.entry("targetIndex", new ToolParameter(
+                            "number", "채팅방 내 생성 순서(1부터 시작). 첫 번째 쇼츠는 1", false)),
+                    Map.entry("target", new ToolParameter(
+                            "string", "최근 생성한 쇼츠는 latest", false)),
+                    Map.entry("action", new ToolParameter(
+                            "string",
+                            "change_title, change_font, trim_edges, undo, restore_version, history, subtitle_style, subtitle_replace, subtitle_delete, subtitle_shift, subtitle_selective 중 하나",
+                            true)),
+                    Map.entry("title", new ToolParameter(
+                            "string", "change_title에서 사용할 새 제목", false)),
+                    Map.entry("titleFont", new ToolParameter(
+                            "string",
+                            "change_font에서 사용할 제목 폰트 이름. 설정 기본 폰트는 DEFAULT, 시스템 기본 폰트는 SYSTEM_DEFAULT. 변경하지 않을 경우 생략",
+                            false)),
+                    Map.entry("subtitleFont", new ToolParameter(
+                            "string",
+                            "change_font에서 사용할 자막 폰트 이름. 설정 기본 폰트는 DEFAULT, 시스템 기본 폰트는 SYSTEM_DEFAULT. 변경하지 않을 경우 생략",
+                            false)),
+                    Map.entry("trimStartSeconds", new ToolParameter(
+                            "number", "앞부분에서 제거할 시간(초), 기본값 0", false)),
+                    Map.entry("trimEndSeconds", new ToolParameter(
+                            "number", "뒷부분에서 제거할 시간(초), 기본값 0", false)),
+                    Map.entry("versionNumber", new ToolParameter(
+                            "number", "restore_version에서 복원할 버전 번호", false)),
+                    Map.entry("subtitleIndex", new ToolParameter(
+                            "number", "수정할 자막의 순서(1부터 시작). subtitleAtSeconds와 동시에 사용하지 않음", false)),
+                    Map.entry("subtitleAtSeconds", new ToolParameter(
+                            "number", "수정할 자막이 나오는 쇼츠 재생 시점(초). subtitleIndex와 동시에 사용하지 않음", false)),
+                    Map.entry("subtitleOffsetSeconds", new ToolParameter(
+                            "number", "자막 시간 이동(초). 늦추기는 양수, 앞당기기는 음수", false)),
+                    Map.entry("subtitleOldText", new ToolParameter(
+                            "string", "교체할 기존 자막 문구 또는 삭제할 자막 한 줄의 전체 문장", false)),
+                    Map.entry("subtitleNewText", new ToolParameter(
+                            "string", "교체 후 새 자막 문구", false)),
+                    Map.entry("subtitleColor", new ToolParameter(
+                            "string", "자막 색상: yellow/red/white/blue/green/black/cyan/magenta 또는 #RRGGBB", false)),
+                    Map.entry("subtitleFontSize", new ToolParameter(
+                            "number", "자막 글자 크기 8~200, 절대값", false)),
+                    Map.entry("subtitlePosition", new ToolParameter(
+                            "string", "자막 위치: top, middle, bottom", false)),
+                    Map.entry("subtitleOutlineWidth", new ToolParameter(
+                            "number", "자막 테두리 두께 0~20", false))
             )
     );
 
@@ -75,16 +114,47 @@ public class VideoEditTool implements AgentTool {
             }
 
             if ("history".equals(action)) {
-                List<VideoEditVersion> history = videoEditService.getHistory(projectId);
-                StringBuilder message = new StringBuilder("쇼츠 편집 이력 (최신순):\n");
+
+                List<VideoEditVersion> history =
+                        videoEditService.getHistory(projectId);
+
+                StringBuilder message =
+                        new StringBuilder("쇼츠 편집 이력 (최신순):\n");
+
                 for (VideoEditVersion version : history) {
-                    message.append("Version ").append(version.getVersionNumber())
-                            .append(" | 제목: ").append(version.getTitle())
-                            .append(" | 길이: ").append((version.getEndMillis() - version.getStartMillis()) / 1000.0)
-                            .append("초\n");
+
+                    message.append("Version ")
+                            .append(version.getVersionNumber())
+                            .append(" | 제목: ")
+                            .append(version.getTitle())
+                            .append(" | 길이: ")
+                            .append(
+                                    (version.getEndMillis()
+                                            - version.getStartMillis()) / 1000.0
+                            )
+                            .append("초")
+                            .append(" | 제목 폰트: ")
+                            .append(
+                                    version.getTitleFont() == null
+                                            ? "시스템 기본 또는 미기록"
+                                            : version.getTitleFont()
+                            )
+                            .append(" | 자막 폰트: ")
+                            .append(
+                                    version.getSubtitleFont() == null
+                                            ? "시스템 기본 또는 미기록"
+                                            : version.getSubtitleFont()
+                            )
+                            .append("\n");
                 }
-                return ToolResult.success(message.toString(), Map.of("projectId", projectId,
-                        "historyCount", history.size()));
+
+                return ToolResult.success(
+                        message.toString(),
+                        Map.of(
+                                "projectId", projectId,
+                                "historyCount", history.size()
+                        )
+                );
             }
 
             VideoEditVersion result;
@@ -167,6 +237,36 @@ public class VideoEditTool implements AgentTool {
                         return ToolResult.failure("versionNumber는 1 이상의 정수여야 합니다.");
                     }
                     result = videoEditService.restoreVersion(projectId, (int) number);
+                }
+                case "change_font" -> {
+
+                    String titleFont = stringValue(
+                            arguments, "titleFont"
+                    );
+
+                    String subtitleFont = stringValue(
+                            arguments, "subtitleFont"
+                    );
+
+                    if (titleFont == null && subtitleFont == null) {
+
+                        return ToolResult.failure(
+                                "변경할 제목 또는 자막 폰트가 필요합니다."
+                        );
+                    }
+
+                    log.info(
+                            "영상 폰트 변경 Tool 실행. projectId={}, titleFont={}, subtitleFont={}",
+                            projectId,
+                            titleFont,
+                            subtitleFont
+                    );
+
+                    result = videoEditService.changeFont(
+                            projectId,
+                            titleFont,
+                            subtitleFont
+                    );
                 }
                 default -> {
                     return ToolResult.failure("지원하지 않는 편집 작업입니다: " + action);

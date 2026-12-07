@@ -147,13 +147,20 @@ public class VideoAssStyleService {
             return source;
         }
 
+        return applyFont(source, font.fullName(), false);
+    }
+
+    public Path applyFont(
+            Path source,
+            String fontName,
+            boolean preserveStyle
+    ) {
+
         if (source == null || !Files.isRegularFile(source)) {
             throw new IllegalArgumentException(
                     "기존 ASS 자막 파일이 없습니다."
             );
         }
-
-        String fontName = font.fullName();
 
         if (fontName == null
                 || fontName.isBlank()
@@ -238,9 +245,12 @@ public class VideoAssStyleService {
 
                     set(fields, values, "Fontname", fontName);
 
-                    set(fields, values, "Bold", "0");
+                    if (!preserveStyle) {
 
-                    set(fields, values, "Italic", "0");
+                        set(fields, values, "Bold", "0");
+
+                        set(fields, values, "Italic", "0");
+                    }
 
                     result.add(
                             "Style: " + String.join(",", values)
@@ -274,10 +284,11 @@ public class VideoAssStyleService {
             );
 
             log.info(
-                    "ASS 자막 폰트 변경 완료. source={}, output={}, font={}, styleCount={}",
+                    "ASS 자막 폰트 변경 완료. source={}, output={}, font={}, preserveStyle={}, styleCount={}",
                     source,
                     output,
                     fontName,
+                    preserveStyle,
                     changed
             );
 
