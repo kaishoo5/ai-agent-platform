@@ -3,6 +3,7 @@ package com.agent.aiagent.domain.video.service;
 import com.agent.aiagent.domain.video.model.VideoFont;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
 import com.agent.aiagent.domain.video.model.VideoGifOverlay;
+import com.agent.aiagent.domain.video.model.VideoTitleStyle;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -78,7 +79,36 @@ public class VideoShortsClipGenerator {
             String titleFont,
             VideoFont subtitleFont
     ) {
+        return generate(
+                videoPath,
+                segment,
+                subtitlePath,
+                originalFileName,
+                title,
+                gifOverlay,
+                titleFont,
+                subtitleFont,
+                VideoTitleStyle.defaults()
+        );
+    }
+
+    public Path generate(
+            Path videoPath,
+            VideoHighlightSegment segment,
+            Path subtitlePath,
+            String originalFileName,
+            String title,
+            VideoGifOverlay gifOverlay,
+            String titleFont,
+            VideoFont subtitleFont,
+            VideoTitleStyle titleStyle
+    ) {
         validate(videoPath, segment);
+
+        VideoTitleStyle resolvedTitleStyle =
+                titleStyle == null
+                        ? VideoTitleStyle.defaults()
+                        : titleStyle;
 
         Path normalizedVideoPath = videoPath.toAbsolutePath().normalize();
         Path normalizedSubtitlePath = normalizeSubtitlePath(subtitlePath);
@@ -121,7 +151,14 @@ public class VideoShortsClipGenerator {
                 titleImagePath = videoShortsTitleRenderer.render(
                         title,
                         normalizedVideoPath.getParent(),
-                        titleFont
+                        titleFont,
+                        resolvedTitleStyle
+                );
+
+                log.info(
+                        "쇼츠 제목 오버레이 설정 완료. positionY={}, style={}",
+                        resolvedTitleStyle.positionY(),
+                        resolvedTitleStyle
                 );
             }
 
@@ -178,7 +215,8 @@ public class VideoShortsClipGenerator {
                                 titleInputIndex,
                                 gifInputIndex,
                                 gifOverlay,
-                                subtitleFontDirectory
+                                subtitleFontDirectory,
+                                resolvedTitleStyle.positionY()
                         )
                 );
 
@@ -255,7 +293,8 @@ public class VideoShortsClipGenerator {
             int titleInputIndex,
             int gifInputIndex,
             VideoGifOverlay gifOverlay,
-            Path subtitleFontDirectory
+            Path subtitleFontDirectory,
+            int titlePositionY
     ) {
         StringBuilder filter = new StringBuilder("[0:v]")
                 .append(
@@ -272,7 +311,9 @@ public class VideoShortsClipGenerator {
 
             filter.append("[").append(currentLabel).append("][")
                     .append(titleInputIndex).append(":v]")
-                    .append("overlay=(W-w)/2:80:shortest=1[withTitle];");
+                    .append("overlay=(W-w)/2:")
+                    .append(titlePositionY)
+                    .append(":shortest=1[withTitle];");
 
             currentLabel = "withTitle";
         }

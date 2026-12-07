@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
 import com.agent.aiagent.domain.video.entity.VideoEditProject;
 import com.agent.aiagent.domain.video.entity.VideoEditVersion;
+import com.agent.aiagent.domain.video.model.VideoTitleStyle;
 import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
 import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
@@ -15,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.nio.file.Path;
 import java.nio.file.Files;
@@ -39,6 +41,8 @@ public class VideoShortsGenerator {
     private final VideoFontService videoFontService;
     private final VideoAssStyleService videoAssStyleService;
     private final VideoSettingsService videoSettingsService;
+
+    private final ObjectMapper objectMapper;
 
     private Path archiveSubtitle(
             Path subtitlePath,
@@ -363,6 +367,12 @@ public class VideoShortsGenerator {
                                 ? styledSubtitlePath
                                 : subtitlePath;
 
+                final VideoTitleStyle initialTitleStyle =
+                        VideoTitleStyle.defaults();
+
+                final String initialTitleStyleJson =
+                        objectMapper.writeValueAsString(initialTitleStyle);
+
                 Path outputPath =
                         videoShortsClipGenerator.generate(
                                 videoPath,
@@ -374,7 +384,8 @@ public class VideoShortsGenerator {
                                 selectedTitleFont == null
                                         ? null
                                         : selectedTitleFont.id(),
-                                selectedSubtitleFont
+                                selectedSubtitleFont,
+                                initialTitleStyle
                         );
 
                 // 실제 렌더링에 사용한 ASS 파일을 보존한다.
@@ -417,7 +428,8 @@ public class VideoShortsGenerator {
                                                         : selectedTitleFont.postScriptName(),
                                                 selectedSubtitleFont == null
                                                         ? null
-                                                        : selectedSubtitleFont.postScriptName()
+                                                        : selectedSubtitleFont.postScriptName(),
+                                                initialTitleStyleJson
                                         )
                                 );
 

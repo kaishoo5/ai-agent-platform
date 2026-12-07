@@ -6,6 +6,7 @@ import com.agent.aiagent.domain.video.entity.VideoEditProject;
 import com.agent.aiagent.domain.video.entity.VideoEditVersion;
 import com.agent.aiagent.domain.video.model.VideoFont;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
+import com.agent.aiagent.domain.video.model.VideoTitleStyle;
 import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
 import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.settings.service.VideoSettingsService;
@@ -14,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -47,6 +49,8 @@ public class VideoEditService {
 
     private final VideoFontService videoFontService;
     private final VideoSettingsService videoSettingsService;
+
+    private final ObjectMapper objectMapper;
 
     /**
      * 기존 영상의 제목만 변경한다.
@@ -95,6 +99,59 @@ public class VideoEditService {
                 null,
                 null,
                 new FontChange(titleFont, subtitleFont)
+        );
+    }
+
+    /**
+     * 제목 스타일을 변경한다.
+     * null인 속성은 기존 버전의 스타일을 유지한다.
+     */
+    public VideoEditVersion changeTitleStyle(
+            String projectId,
+            Integer fontSize,
+            String color,
+            String outlineColor,
+            Double outlineWidth,
+            Double outlineOpacity,
+            Integer positionY,
+            String backgroundColor,
+            Double backgroundOpacity
+    ) {
+
+        if (fontSize == null
+                && color == null
+                && outlineColor == null
+                && outlineWidth == null
+                && outlineOpacity == null
+                && positionY == null
+                && backgroundColor == null
+                && backgroundOpacity == null) {
+
+            throw new IllegalArgumentException(
+                    "변경할 제목 스타일이 없습니다."
+            );
+        }
+
+        return renderNextVersion(
+                projectId,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new TitleStyleChange(
+                        fontSize,
+                        color,
+                        outlineColor,
+                        outlineWidth,
+                        outlineOpacity,
+                        positionY,
+                        backgroundColor,
+                        backgroundOpacity
+                )
         );
     }
 
@@ -304,6 +361,17 @@ public class VideoEditService {
             Double outlineWidth
     ) {}
 
+    private record TitleStyleChange(
+            Integer fontSize,
+            String color,
+            String outlineColor,
+            Double outlineWidth,
+            Double outlineOpacity,
+            Integer positionY,
+            String backgroundColor,
+            Double backgroundOpacity
+    ) {}
+
     /**
      * 모든 편집 버전을 최신순으로 조회한다.
      */
@@ -414,7 +482,8 @@ public class VideoEditService {
                                         target.getTitle(),
                                         target.getSubtitlePath(),
                                         target.getTitleFont(),
-                                        target.getSubtitleFont()
+                                        target.getSubtitleFont(),
+                                        target.getTitleStyle()
                                 )
                         )
                 );
@@ -520,7 +589,7 @@ public class VideoEditService {
         );
     }
 
-    private synchronized VideoEditVersion renderNextVersion(
+    private VideoEditVersion renderNextVersion(
             String projectId,
             Long requestedStartMillis,
             Long requestedEndMillis,
@@ -532,11 +601,47 @@ public class VideoEditService {
             FontChange fontChange
     ) {
 
+        return renderNextVersion(
+                projectId,
+                requestedStartMillis,
+                requestedEndMillis,
+                requestedTitle,
+                styleChange,
+                textChange,
+                timingOffsetMillis,
+                selectiveChange,
+                fontChange,
+                null
+        );
+    }
+
+    private synchronized VideoEditVersion renderNextVersion(
+            String projectId,
+            Long requestedStartMillis,
+            Long requestedEndMillis,
+            String requestedTitle,
+            SubtitleStyleChange styleChange,
+            SubtitleTextChange textChange,
+            Long timingOffsetMillis,
+            SelectiveSubtitleChange selectiveChange,
+            FontChange fontChange,
+            TitleStyleChange titleStyleChange
+    ) {
+
         VideoEditProject project =
                 requireProject(projectId);
 
         VideoEditVersion previous =
                 getLatestVersion(projectId);
+
+        final VideoTitleStyle selectedTitleStyle =
+                resolveTitleStyle(
+                        previous,
+                        titleStyleChange
+                );
+
+        final String savedTitleStyle =
+                writeTitleStyle(selectedTitleStyle);
 
         ChatFile source =
                 chatFileRepository
@@ -935,7 +1040,8 @@ public class VideoEditService {
                             selectedTitleFont == null
                                     ? null
                                     : selectedTitleFont.id(),
-                            selectedSubtitleFont
+                            selectedSubtitleFont,
+                            selectedTitleStyle
                     );
 
             archivedSubtitle =
@@ -977,7 +1083,8 @@ public class VideoEditService {
                                                     title,
                                                     savedSubtitlePath,
                                                     savedTitleFont,
-                                                    savedSubtitleFont
+                                                    savedSubtitleFont,
+                                                    savedTitleStyle
                                             )
                                     )
                     );
@@ -990,11 +1097,14 @@ public class VideoEditService {
             }
 
             log.info(
-                    "영상 편집 버전 생성 완료. projectId={}, version={}, titleFont={}, subtitleFont={}, outputPath={}",
+                    "영상 편집 버전 생성 완료. "
+                            + "projectId={}, version={}, titleFont={}, "
+                            + "subtitleFont={}, titleStyle={}, outputPath={}",
                     projectId,
                     saved.getVersionNumber(),
                     savedTitleFont,
                     savedSubtitleFont,
+                    savedTitleStyle,
                     generatedPath
             );
 
@@ -1096,6 +1206,99 @@ public class VideoEditService {
         );
 
         return font;
+    }
+
+    /**
+     * 기존 버전에 저장된 제목 스타일을 조회한다.
+     */
+    private VideoTitleStyle readTitleStyle(String titleStyleJson) {
+
+        if (!StringUtils.hasText(titleStyleJson)) {
+            return VideoTitleStyle.defaults();
+        }
+
+        try {
+
+            VideoTitleStyle style = objectMapper.readValue(
+                    titleStyleJson,
+                    VideoTitleStyle.class
+            );
+
+            if (style == null) {
+                throw new IllegalStateException(
+                        "저장된 제목 스타일이 비어 있습니다."
+                );
+            }
+
+            return style;
+
+        } catch (Exception exception) {
+
+            throw new IllegalStateException(
+                    "저장된 제목 스타일 조회 실패",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * 제목 스타일을 JSON으로 변환한다.
+     */
+    private String writeTitleStyle(VideoTitleStyle titleStyle) {
+
+        try {
+
+            return objectMapper.writeValueAsString(titleStyle);
+
+        } catch (Exception exception) {
+
+            throw new IllegalStateException(
+                    "제목 스타일 JSON 변환 실패",
+                    exception
+            );
+        }
+    }
+
+    /**
+     * 기존 스타일과 사용자 변경 요청을 병합한다.
+     */
+    private VideoTitleStyle resolveTitleStyle(
+            VideoEditVersion previous,
+            TitleStyleChange change
+    ) {
+
+        VideoTitleStyle previousStyle =
+                readTitleStyle(previous.getTitleStyle());
+
+        if (change == null) {
+
+            log.info(
+                    "기존 편집 버전 제목 스타일 유지. version={}, style={}",
+                    previous.getVersionNumber(),
+                    previousStyle
+            );
+
+            return previousStyle;
+        }
+
+        VideoTitleStyle changedStyle = previousStyle.merge(
+                change.fontSize(),
+                change.color(),
+                change.outlineColor(),
+                change.outlineWidth(),
+                change.outlineOpacity(),
+                change.positionY(),
+                change.backgroundColor(),
+                change.backgroundOpacity()
+        );
+
+        log.info(
+                "쇼츠 제목 스타일 변경 완료. previous={}, changed={}",
+                previousStyle,
+                changedStyle
+        );
+
+        return changedStyle;
     }
 
     private Path archiveSubtitle(

@@ -277,6 +277,22 @@ public class ChatModelRequestFactory {
                     - 변경할 제목 문구는 title로 전달하세요.
                     - 제목 폰트 변경은 change_title이 아닙니다.
             
+                    [제목 스타일 변경]
+
+                    - 제목 글자 크기, 색상, 테두리, 위치, 배경 변경은 action=title_style입니다.
+                    - titleFontSize: 44~96px 정수, 기본 68.
+                    - titleColor, titleOutlineColor, titleBackgroundColor: #RRGGBB.
+                    - titleOutlineWidth: 0~12px, 기본 4.
+                    - titleOutlineOpacity: 0~1, 기본 0.86.
+                    - titlePositionY: 상단 기준 절대 좌표 0~1680px 정수, 기본 80.
+                    - titleBackgroundOpacity: 0~1, 기본 0. 배경 제거는 0, 반투명은 0.5.
+                    - 변경 요청한 속성만 전달하고 나머지는 반드시 생략하세요.
+                    - 이전 대화의 스타일을 임의로 전달하지 마세요.
+                    - 크기와 위치는 절대값입니다. 상대 변경에 필요한 현재 값이 불명확하면 먼저 확인하세요.
+                    - 제목 폰트 크기 변경은 change_font가 아니라 title_style입니다.
+                    - 제목 문구 변경은 change_title, 자막 스타일은 subtitle_style입니다.
+                    - 여러 제목 스타일 속성은 한 번의 title_style 호출로 변경하세요.
+
                     [제목 및 자막 폰트 변경]
             
                     - 제목 또는 자막의 폰트, 글꼴, 서체 변경은
@@ -625,6 +641,45 @@ public class ChatModelRequestFactory {
         }
 
         String normalized = question.toLowerCase(Locale.ROOT);
+
+        boolean titleTarget = normalized.contains("제목")
+                || normalized.contains("title");
+        boolean titleStyleKeyword = normalized.contains("크기")
+                || normalized.contains("색")
+                || normalized.contains("테두리")
+                || normalized.contains("외곽선")
+                || normalized.contains("위치")
+                || normalized.contains("배경")
+                || normalized.contains("투명")
+                || normalized.contains("크게")
+                || normalized.contains("작게")
+                || normalized.contains("아래로")
+                || normalized.contains("위로")
+                || normalized.contains("size")
+                || normalized.contains("color")
+                || normalized.contains("outline")
+                || normalized.contains("background")
+                || normalized.contains("position");
+        boolean titleStyleEdit = normalized.contains("변경")
+                || normalized.contains("바꿔")
+                || normalized.contains("수정")
+                || normalized.contains("해줘")
+                || normalized.contains("넣어")
+                || normalized.contains("적용")
+                || normalized.contains("제거")
+                || normalized.contains("없애")
+                || normalized.contains("키워")
+                || normalized.contains("줄여")
+                || normalized.contains("내려")
+                || normalized.contains("올려")
+                || normalized.contains("옮겨")
+                || normalized.contains("change")
+                || normalized.contains("set ");
+
+        if (titleTarget && titleStyleKeyword && titleStyleEdit) {
+            log.info("기존 쇼츠 제목 스타일 변경 요청 감지.");
+            return "video_edit";
+        }
 
         // 제목 또는 자막 폰트 변경
         boolean fontTarget =

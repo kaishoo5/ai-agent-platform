@@ -50,6 +50,9 @@ public class VideoEditVersion {
     @Column(name = "subtitle_font", length = 500)
     private String subtitleFont;
 
+    @Column(name = "title_style", length = 2000)
+    private String titleStyle;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -68,6 +71,7 @@ public class VideoEditVersion {
                 startMillis,
                 endMillis,
                 title,
+                null,
                 null,
                 null,
                 null
@@ -92,6 +96,7 @@ public class VideoEditVersion {
                 title,
                 subtitlePath,
                 null,
+                null,
                 null
         );
     }
@@ -106,6 +111,32 @@ public class VideoEditVersion {
             String subtitlePath,
             String titleFont,
             String subtitleFont
+    ) {
+        this(
+                projectId,
+                versionNumber,
+                outputPath,
+                startMillis,
+                endMillis,
+                title,
+                subtitlePath,
+                titleFont,
+                subtitleFont,
+                null
+        );
+    }
+
+    public VideoEditVersion(
+            String projectId,
+            int versionNumber,
+            String outputPath,
+            long startMillis,
+            long endMillis,
+            String title,
+            String subtitlePath,
+            String titleFont,
+            String subtitleFont,
+            String titleStyle
     ) {
 
         if (versionNumber < 1
@@ -127,6 +158,7 @@ public class VideoEditVersion {
         this.subtitlePath = subtitlePath;
         this.titleFont = titleFont;
         this.subtitleFont = subtitleFont;
+        this.titleStyle = titleStyle;
     }
 
     @PrePersist

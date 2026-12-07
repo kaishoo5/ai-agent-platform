@@ -26,6 +26,7 @@ public class VideoEditTool implements AgentTool {
                     + "첫 번째/두 번째 쇼츠는 targetIndex=1/2, 방금 만든 쇼츠는 target=latest로 지정하세요. "
                     + "정확한 projectId를 알고 있다면 projectId를 사용할 수 있습니다. "
                     + "제목 변경은 change_title, "
+                    + "제목 스타일 변경은 title_style, 변경할 속성만 전달하세요. 색상은 #RRGGBB, 불투명도는 0~1입니다. "
                     + "제목 및 자막 폰트 변경은 change_font, "
                     + "앞뒤 자르기는 trim_edges, "
                     + "직전 편집 취소는 undo, "
@@ -48,7 +49,7 @@ public class VideoEditTool implements AgentTool {
                             "string", "최근 생성한 쇼츠는 latest", false)),
                     Map.entry("action", new ToolParameter(
                             "string",
-                            "change_title, change_font, trim_edges, undo, restore_version, history, subtitle_style, subtitle_replace, subtitle_delete, subtitle_shift, subtitle_selective 중 하나",
+                            "change_title, change_font, title_style, trim_edges, undo, restore_version, history, subtitle_style, subtitle_replace, subtitle_delete, subtitle_shift, subtitle_selective 중 하나",
                             true)),
                     Map.entry("title", new ToolParameter(
                             "string", "change_title에서 사용할 새 제목", false)),
@@ -56,6 +57,22 @@ public class VideoEditTool implements AgentTool {
                             "string",
                             "change_font에서 사용할 제목 폰트 이름. 설정 기본 폰트는 DEFAULT, 시스템 기본 폰트는 SYSTEM_DEFAULT. 변경하지 않을 경우 생략",
                             false)),
+                    Map.entry("titleFontSize", new ToolParameter(
+                            "number", "제목 글자 크기 44~96px 정수. 변경하지 않으면 생략", false)),
+                    Map.entry("titleColor", new ToolParameter(
+                            "string", "제목 글자 색상 #RRGGBB. 변경하지 않으면 생략", false)),
+                    Map.entry("titleOutlineColor", new ToolParameter(
+                            "string", "제목 테두리 색상 #RRGGBB. 변경하지 않으면 생략", false)),
+                    Map.entry("titleOutlineWidth", new ToolParameter(
+                            "number", "제목 테두리 두께 0~12px. 변경하지 않으면 생략", false)),
+                    Map.entry("titleOutlineOpacity", new ToolParameter(
+                            "number", "제목 테두리 불투명도 0~1. 변경하지 않으면 생략", false)),
+                    Map.entry("titlePositionY", new ToolParameter(
+                            "number", "제목 상단 절대 Y 좌표 0~1680px 정수. 변경하지 않으면 생략", false)),
+                    Map.entry("titleBackgroundColor", new ToolParameter(
+                            "string", "제목 배경색 #RRGGBB. 변경하지 않으면 생략", false)),
+                    Map.entry("titleBackgroundOpacity", new ToolParameter(
+                            "number", "제목 배경 불투명도 0~1. 변경하지 않으면 생략", false)),
                     Map.entry("subtitleFont", new ToolParameter(
                             "string",
                             "change_font에서 사용할 자막 폰트 이름. 설정 기본 폰트는 DEFAULT, 시스템 기본 폰트는 SYSTEM_DEFAULT. 변경하지 않을 경우 생략",
@@ -145,6 +162,8 @@ public class VideoEditTool implements AgentTool {
                                             ? "시스템 기본 또는 미기록"
                                             : version.getSubtitleFont()
                             )
+                            .append(" | 제목 스타일: ")
+                            .append(version.getTitleStyle() == null ? "기본값" : version.getTitleStyle())
                             .append("\n");
                 }
 
@@ -165,6 +184,37 @@ public class VideoEditTool implements AgentTool {
                         return ToolResult.failure("변경할 제목이 필요합니다.");
                     }
                     result = videoEditService.changeTitle(projectId, title);
+                }
+                case "title_style" -> {
+                    Integer titleFontSize = optionalInt(arguments, "titleFontSize");
+                    String titleColor = stringValue(arguments, "titleColor");
+                    String titleOutlineColor = stringValue(arguments, "titleOutlineColor");
+                    Double titleOutlineWidth = optionalDouble(arguments, "titleOutlineWidth");
+                    Double titleOutlineOpacity = optionalDouble(arguments, "titleOutlineOpacity");
+                    Integer titlePositionY = optionalInt(arguments, "titlePositionY");
+                    String titleBackgroundColor = stringValue(arguments, "titleBackgroundColor");
+                    Double titleBackgroundOpacity = optionalDouble(arguments, "titleBackgroundOpacity");
+                    if (titleFontSize == null
+                            && titleColor == null
+                            && titleOutlineColor == null
+                            && titleOutlineWidth == null
+                            && titleOutlineOpacity == null
+                            && titlePositionY == null
+                            && titleBackgroundColor == null
+                            && titleBackgroundOpacity == null) {
+                        return ToolResult.failure("변경할 제목 스타일이 필요합니다.");
+                    }
+                    result = videoEditService.changeTitleStyle(
+                            projectId,
+                            titleFontSize,
+                            titleColor,
+                            titleOutlineColor,
+                            titleOutlineWidth,
+                            titleOutlineOpacity,
+                            titlePositionY,
+                            titleBackgroundColor,
+                            titleBackgroundOpacity
+                    );
                 }
                 case "trim_edges" -> {
                     long start = secondsToMillis(arguments, "trimStartSeconds");
