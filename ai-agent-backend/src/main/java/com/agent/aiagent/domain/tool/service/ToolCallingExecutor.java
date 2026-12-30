@@ -2,6 +2,7 @@ package com.agent.aiagent.domain.tool.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
 import com.agent.aiagent.domain.chat.service.AgentProgressReporter;
+import com.agent.aiagent.domain.chat.service.ChatModelRequestFactory;
 import com.agent.aiagent.domain.chat.service.ChatStreamingExecutor;
 import com.agent.aiagent.domain.rag.model.ChatSource;
 import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
@@ -20,6 +21,7 @@ import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -42,6 +44,9 @@ public class ToolCallingExecutor {
 
     private static final String VIDEO_EDIT_TOOL_NAME =
             "video_edit";
+
+    private static final String VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME =
+            "video_style_preset_lookup";
 
     private static final String ATTACHMENT_PROJECT_STRUCTURE_TOOL_NAME =
             "attachment_project_structure";
@@ -146,6 +151,13 @@ public class ToolCallingExecutor {
         List<ChatModelTool> originalTools =
                 chatModelRequest.tools();
 
+        boolean presetLookupOnly = originalTools.size() == 1
+                && VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(originalTools.getFirst().name());
+
+        boolean namedPresetGeneration = originalTools.size() == 1
+                && VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(originalTools.getFirst().name())
+                && ChatModelRequestFactory.requiresNamedVideoPreset(request);
+
         ChatModelRequest currentRequest =
                 appendAttachmentCodeGroundingInstruction(
                         chatModelRequest
@@ -223,6 +235,26 @@ public class ToolCallingExecutor {
                 progressReporter.completed(
                         progressCode,
                         completedMessage
+                );
+            }
+
+            if (namedPresetGeneration && !hasExplicitPresetCall(request, response)) {
+
+                // 프리셋 이름을 누락하거나 현재 사용자 요청에 없는 이름으로 바꿔 생성하지 않는다.
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request, "지정한 프리셋 이름을 확인하지 못했습니다. 정확한 프리셋 이름을 지정해 다시 요청해 주세요.",
+                        videoResults, safeSources
+                );
+            }
+
+            if (presetLookupOnly && (!response.hasToolCalls()
+                    || response.toolCalls().stream().anyMatch(toolCall ->
+                            !VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(toolCall.name())))) {
+
+                // 조회 요청에서 모델이 저장된 프리셋을 추측하거나 생성 도구를 실행하지 않도록 한다.
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request, "프리셋 조회 도구를 호출하지 못했습니다. 다시 조회해 주세요.",
+                        videoResults, safeSources
                 );
             }
 
@@ -672,6 +704,23 @@ public class ToolCallingExecutor {
                 progressReporter.completed(
                         "tool_execution",
                         "도구 실행 완료"
+                );
+            }
+
+            if (presetLookupOnly) {
+
+                // 저장된 조회 결과를 그대로 반환한다. 임의의 이름 선택이나 추가 LLM 호출을 하지 않는다.
+                String content = toolResults.stream()
+                        .filter(Objects::nonNull)
+                        .map(ToolResult::content)
+                        .filter(result -> result != null && !result.isBlank())
+                        .distinct()
+                        .collect(Collectors.joining(System.lineSeparator() + System.lineSeparator()));
+
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request,
+                        content.isBlank() ? "프리셋 조회 결과를 확인하지 못했습니다." : content,
+                        videoResults, safeSources
                 );
             }
 
@@ -1744,6 +1793,32 @@ public class ToolCallingExecutor {
                 emitter, request, createVideoCompletionMessage(List.of(video)),
                 List.of(video), safeSources
         );
+    }
+
+    private boolean hasExplicitPresetCall(
+            ChatRequest request,
+            ChatModelResponse response
+    ) {
+
+        if (response.toolCalls().size() != 1) {
+            return false;
+        }
+
+        ChatModelToolCall call = response.toolCalls().getFirst();
+
+        if (!VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name()) || call.arguments() == null
+                || !(call.arguments().get("presetName") instanceof String name)
+                || name.isBlank()) {
+            return false;
+        }
+
+        String question = request.getMessages().stream()
+                .filter(message -> message != null && "user".equalsIgnoreCase(message.getRole()))
+                .reduce((first, second) -> second)
+                .map(message -> message.getContent())
+                .orElse("");
+
+        return question.toLowerCase(Locale.ROOT).contains(name.strip().toLowerCase(Locale.ROOT));
     }
 
     private boolean isVideoGenerationTool(String toolName) {

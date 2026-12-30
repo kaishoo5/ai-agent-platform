@@ -19,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +35,34 @@ public class VideoStylePresetService {
                 .stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public VideoStylePresetResponse requireByName(String name) {
+
+        String normalized = normalizeName(name);
+
+        if (!normalized.isEmpty() && normalized.length() <= 100) {
+            var match = repository.findByNameKey(nameKey(normalized));
+
+            if (match.isPresent()) {
+                return toResponse(match.get());
+            }
+        }
+
+        List<String> availableNames = repository.findAllByOrderByUpdatedAtDescIdAsc()
+                .stream()
+                .map(VideoStylePreset::getName)
+                .toList();
+
+        String message = availableNames.isEmpty()
+                ? "저장된 영상 스타일 프리셋이 없습니다."
+                : "사용할 수 있는 프리셋: " + availableNames.stream()
+                        .map(objectMapper::writeValueAsString)
+                        .collect(Collectors.joining(", "));
+
+        throw new IllegalArgumentException(
+                "요청한 영상 스타일 프리셋을 찾을 수 없습니다. " + message
+        );
     }
 
     @Transactional
@@ -170,9 +199,7 @@ public class VideoStylePresetService {
 
     private String validateName(String value) {
 
-        String name = value == null
-                ? ""
-                : value.replaceAll("(?U)^[\\s\\uFEFF]+|[\\s\\uFEFF]+$", "");
+        String name = normalizeName(value);
 
         if (name.isEmpty()) {
             throw badRequest("프리셋 이름을 입력해야 합니다.");
@@ -183,6 +210,13 @@ public class VideoStylePresetService {
         }
 
         return name;
+    }
+
+    private String normalizeName(String value) {
+
+        return value == null
+                ? ""
+                : value.replaceAll("(?U)^[\\s\\uFEFF]+|[\\s\\uFEFF]+$", "");
     }
 
     private String nameKey(String name) {

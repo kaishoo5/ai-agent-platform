@@ -9,6 +9,7 @@ import com.agent.aiagent.domain.video.model.VideoTitleStyle;
 import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
 import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.settings.service.VideoSettingsService;
+import com.agent.aiagent.settings.service.VideoStylePresetService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
@@ -44,6 +45,7 @@ class VideoShortsGeneratorTest {
         PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
         VideoSettingsService videoSettingsService = mock(VideoSettingsService.class);
 
+        VideoStylePresetService presetService = mock(VideoStylePresetService.class);
         ObjectMapper objectMapper = new ObjectMapper();
 
         VideoShortsGenerator generator = new VideoShortsGenerator(
@@ -58,6 +60,7 @@ class VideoShortsGeneratorTest {
                 mock(VideoFontService.class),
                 mock(VideoAssStyleService.class),
                 videoSettingsService,
+                presetService,
                 objectMapper
         );
 
@@ -126,6 +129,7 @@ class VideoShortsGeneratorTest {
                 .containsExactly(firstOutput, secondOutput);
 
         verify(videoSettingsService, times(1)).getTitleStyle();
+        verifyNoInteractions(presetService);
         verify(clipGenerator, times(2)).generate(
                 eq(videoPath),
                 any(VideoHighlightSegment.class),
@@ -176,6 +180,7 @@ class VideoShortsGeneratorTest {
                 mock(VideoFontService.class),
                 new VideoAssStyleService(),
                 videoSettingsService,
+                mock(VideoStylePresetService.class),
                 new ObjectMapper()
         );
 

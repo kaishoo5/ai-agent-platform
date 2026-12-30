@@ -74,6 +74,35 @@ class VideoStylePresetServiceTest {
     }
 
     @Test
+    void 이름_정확_조회는_동일한_공백과_대소문자_정규화를_사용한다() {
+
+        VideoStylePresetResponse created = service.create(createRequest("Daily News"));
+
+        assertThat(service.requireByName("  DAILY NEWS  ")).isEqualTo(created);
+        assertThat(service.requireByName("\u00a0Daily News\uFEFF")).isEqualTo(created);
+
+        assertThatThrownBy(() -> service.requireByName("Daily"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Daily News");
+
+        assertThatThrownBy(() -> service.requireByName("Unknown"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("사용할 수 있는 프리셋")
+                .hasMessageContaining("Daily News");
+    }
+
+    @Test
+    void 저장된_프리셋이_없으면_실제_빈_목록을_안내한다() {
+
+        assertThatThrownBy(() -> service.requireByName("Unknown"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("저장된 영상 스타일 프리셋이 없습니다.");
+
+        assertThat(service.list()).isEmpty();
+        verify(repository, never()).saveAndFlush(any(VideoStylePreset.class));
+    }
+
+    @Test
     void 프리셋_생성_조회_덮어쓰기_이름_변경_삭제() {
 
         VideoStylePresetResponse created = service.create(createRequest("  Daily  "));
