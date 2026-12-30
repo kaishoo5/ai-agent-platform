@@ -1,0 +1,104 @@
+.video-style-presets {
+    display: grid;
+    min-width: 0;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 14px;
+    border: 1px solid #292e37;
+    border-radius: 9px;
+    background: #0d0f13;
+}
+
+.video-style-presets-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.video-style-presets-heading h3 {
+    margin: 0 0 5px;
+    color: #edf0f4;
+    font-size: 13px;
+}
+
+.video-style-presets-heading p,
+.video-style-presets-note,
+.video-style-presets-validation,
+.video-style-presets-warning {
+    margin: 0;
+    color: #a5adbb;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.video-style-presets-row {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.video-style-presets-row label {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 155px;
+    color: #a5adbb;
+    font-size: 11px;
+}
+
+.video-style-presets-row input,
+.video-style-presets-row select {
+    width: 100%;
+    min-width: 0;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 10px;
+    border: 1px solid #343a45;
+    border-radius: 7px;
+    outline: none;
+    color: #edf0f4;
+    background: #15181e;
+    font-size: 12px;
+}
+
+.video-style-presets-row input:focus,
+.video-style-presets-row select:focus {
+    border-color: #566171;
+    box-shadow: 0 0 0 2px rgba(86, 97, 113, 0.14);
+}
+
+.video-style-presets-row input:disabled,
+.video-style-presets-row select:disabled {
+    opacity: 0.55;
+}
+
+.video-style-presets-row input[aria-invalid="true"] {
+    border-color: #bf4d59;
+}
+
+.video-style-presets-actions {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.video-style-presets .video-style-presets-delete {
+    color: #e3949d;
+    border-color: #6d4249;
+}
+
+.video-style-presets-validation {
+    color: #e3949d;
+}
+
+.video-style-presets-warning {
+    color: #f1c68d;
+}
+
+.video-style-presets .settings-save-message {
+    margin: 0;
+}

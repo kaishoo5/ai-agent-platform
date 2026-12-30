@@ -41,6 +41,24 @@ export interface VideoSettingsUpdateRequest {
     subtitleStyle?: VideoSubtitleStyle;
 }
 
+export interface VideoStylePresetValues {
+    titleFont: string;
+    subtitleFont: string;
+    titleStyle: VideoTitleStyle;
+    subtitleStyle: VideoSubtitleStyle;
+}
+
+export interface VideoStylePreset extends VideoStylePresetValues {
+    id: string;
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface VideoStylePresetCreateRequest extends VideoStylePresetValues {
+    name: string;
+}
+
 export interface VideoFont {
     id: string;
     family: string;
