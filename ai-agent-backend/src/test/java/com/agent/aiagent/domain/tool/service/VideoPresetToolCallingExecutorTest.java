@@ -639,6 +639,15 @@ class VideoPresetToolCallingExecutorTest {
                 Arguments.of("쇼츠 만들어줘", Map.of("fileId", "video"), "selected-id"),
                 Arguments.of("이 영상으로 쇼츠 한 개 만들어줄래?",
                         Map.of("fileId", "video", "count", 1), "selected-id"),
+                Arguments.of("쇼츠 한 개 만들어줄래?", Map.of("fileId", "video", "count", 1), "selected-id"),
+                Arguments.of("쇼츠 30초짜리로 만들어줘", Map.of("fileId", "video", "durationSeconds", 30), "selected-id"),
+                Arguments.of("30초짜리 쇼츠 1개 만들어줘",
+                        Map.of("fileId", "video", "durationSeconds", 30, "count", 1), "selected-id"),
+                Arguments.of("쇼츠에 GIF 넣어서 만들어줘",
+                        Map.of("fileId", "video", "gifFileId", "gif"), "selected-id"),
+                Arguments.of("이 영상에서 재밌는 장면 3개 골라서 쇼츠로 만들어줘",
+                        Map.of("fileId", "video", "count", 3), "selected-id"),
+                Arguments.of("이 영상 쇼츠로 뽑아줄 수 있어?", Map.of("fileId", "video"), "selected-id"),
                 Arguments.of("이 영상에서 재밌는 장면 3개 뽑아서 쇼츠 만들어줘",
                         Map.of("fileId", "video", "count", 3), "selected-id"),
                 Arguments.of("요약 영상 말고 쇼츠 뽑아줘", Map.of("fileId", "video"), "selected-id"),
@@ -777,6 +786,25 @@ class VideoPresetToolCallingExecutorTest {
                 Arguments.of("제목 폰트를 Arial Bold로 변경해서 쇼츠 만들어줘", Map.of(), GENERATION_ERROR),
                 Arguments.of("쇼츠 만들어줘", Map.of("titleFont", "임의 폰트"), GENERATION_ERROR)
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "쇼츠 제목 추천해줘", "쇼츠에 쓸 제목 3개 만들어줘", "쇼츠를 위한 대본 만들어줘",
+            "쇼츠용 썸네일 만들어줘", "이 쇼츠를 GIF로 만들어줘", "쇼츠 만드는 방법 알려줘",
+            "쇼츠 만들지 말고 요약 영상 만들어줘", "기존 쇼츠 제목만 변경해줘"
+    })
+    void 선택_유무와_관계없이_잘못된_쇼츠_호출은_실행하지_않는다(String question) {
+        userMessage(question);
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(shorts(Map.of("fileId", "video")))));
+        for (String id : new String[]{null, "selected-id"}) {
+            when(request.getVideoStylePresetId()).thenReturn(id);
+            executor.execute(emitter, request, modelRequest(SHORTS_GENERATE, "video_summary_generate", "video_edit"),
+                    List.of(), List.of("video"), null);
+        }
+        verify(provider, times(2)).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
     }
 
     private void userMessage(String question) {

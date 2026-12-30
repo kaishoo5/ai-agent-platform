@@ -437,6 +437,46 @@ class ChatModelRequestFactoryPresetTest {
         verifyNoInteractions(presetService);
     }
 
+    @Test
+    void 신규_쇼츠의_표현에_관계없이_선택_여부는_도구_라우팅에_영향을_주지_않는다() {
+        when(attachmentFactory.create(any()))
+                .thenReturn(new ChatAttachmentContext(List.of("video-id", "gif-id"), List.of()));
+        ChatFile video = mock(ChatFile.class);
+        when(video.getExtension()).thenReturn("mp4");
+        ChatFile gif = mock(ChatFile.class);
+        when(gif.getExtension()).thenReturn("gif");
+        when(fileRepository.findByIdAndRoomId("video-id", "room")).thenReturn(Optional.of(video));
+        when(fileRepository.findByIdAndRoomId("gif-id", "room")).thenReturn(Optional.of(gif));
+
+        for (String question : List.of(
+                "쇼츠 만들어줘", "쇼츠 한 개 만들어줄래?", "쇼츠 30초짜리로 만들어줘",
+                "30초짜리 쇼츠 1개 만들어줘", "쇼츠에 GIF 넣어서 만들어줘",
+                "GIF 합성해서 쇼츠 만들어줘", "이 영상에서 재밌는 장면 3개 골라서 쇼츠로 만들어줘",
+                "이 영상 쇼츠로 뽑아줄 수 있어?"
+        )) {
+            ChatModelRequest baseline = factory.create(request(question));
+            ChatModelRequest selected = factory.create(selectedRequest(question));
+            assertThat(baseline.tools()).as(question).extracting(ChatModelTool::name)
+                    .containsExactly("video_shorts_generate");
+            assertThat(selected.tools()).as(question).isEqualTo(baseline.tools());
+            assertThat(systemPrompt(selected)).contains("채팅 화면에서 선택한 프리셋은 서버가 적용");
+        }
+
+        for (String question : List.of(
+                "쇼츠 제목 추천해줘", "쇼츠에 쓸 제목 3개 만들어줘", "쇼츠를 위한 대본 만들어줘",
+                "쇼츠용 썸네일 만들어줘", "이 쇼츠를 GIF로 만들어줘", "쇼츠 만드는 방법 알려줘",
+                "쇼츠 만들지 말고 요약 영상 만들어줘", "기존 쇼츠 제목만 변경해줘"
+        )) {
+            ChatModelRequest baseline = factory.create(request(question));
+            ChatModelRequest selected = factory.create(selectedRequest(question));
+            assertThat(selected.tools()).as(question).isEqualTo(baseline.tools());
+            assertThat(selected.tools()).extracting(ChatModelTool::name)
+                    .as(question).isNotEqualTo(List.of("video_shorts_generate"));
+            assertThat(systemPrompt(selected)).isEqualTo(systemPrompt(baseline))
+                    .doesNotContain("채팅 화면에서 선택한 프리셋은 서버가 적용");
+        }
+    }
+
     private ChatRequest selectedRequest(String question) {
         ChatRequest request = request(question);
         when(request.getVideoStylePresetId()).thenReturn("selected-id");

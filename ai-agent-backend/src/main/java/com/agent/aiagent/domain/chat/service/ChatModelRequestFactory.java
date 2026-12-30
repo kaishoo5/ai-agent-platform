@@ -62,87 +62,31 @@ public class ChatModelRequestFactory {
             ChatRequest request,
             AgentProgressReporter progressReporter
     ) {
-        VideoPresetIntent presetIntent = VideoPresetIntent.analyze(request, videoStylePresetService::listNames);
-
-        boolean presetRequest = presetIntent.kind() != VideoPresetIntent.Kind.OTHER;
-        boolean presetGenerationRequest = presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED
-                || presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_DEFAULT;
-
-        boolean presetLookupRequest = presetIntent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
-                || presetIntent.kind() == VideoPresetIntent.Kind.LOOKUP_DETAIL;
-
-        boolean presetNonExecutionRequest = presetIntent.kind() == VideoPresetIntent.Kind.AMBIGUOUS
-                || presetIntent.kind() == VideoPresetIntent.Kind.MANAGEMENT;
-
-        String question = VideoPresetIntent.latestQuestion(request);
-        VideoPresetIntent.OutputSelection output = VideoPresetIntent.outputSelection(question);
-        boolean contrastedOutput = output.contrasted() && !output.ambiguous();
-        boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(question);
-
-        boolean newShortsRequest = !presetRequest && !otherVideoRequest
-                && VideoPresetIntent.requestsNewShorts(question);
-        boolean fontListRequest = !presetRequest && !otherVideoRequest && !contrastedOutput
-                && !newShortsRequest
-                && detectVideoFontListRequest(request);
+        VideoRequestPolicy policy = VideoRequestPolicy.from(request, videoStylePresetService::listNames);
+        VideoPresetIntent presetIntent = policy.preset();
+        boolean presetGenerationRequest = policy.namedGeneration() || policy.defaultGeneration();
+        boolean presetLookupRequest = policy.lookup();
+        boolean presetNonExecutionRequest = policy.blocked();
+        boolean otherVideoRequest = policy.otherVideoRequest();
+        boolean contrastedOutput = policy.output().contrasted() && !policy.output().ambiguous();
+        boolean newShortsRequest = VideoRequestPolicy.SHORTS.equals(policy.preferredTool());
+        boolean fontListRequest = VideoRequestPolicy.FONT_LIST.equals(policy.preferredTool());
 
         ChatAttachmentContext attachmentContext =
                 fontListRequest || presetLookupRequest || presetNonExecutionRequest
-                        ? new ChatAttachmentContext(
-                        List.of(),
-                        List.of()
-                )
+                        ? new ChatAttachmentContext(List.of(), List.of())
                         : chatAttachmentContextFactory.create(request);
 
-        boolean hasZipAttachment =
-                hasZipAttachment(
-                        request.getRoomId(),
-                        attachmentContext.documentFileIds()
-                );
+        boolean hasZipAttachment = hasZipAttachment(request.getRoomId(), attachmentContext.documentFileIds());
 
-        String videoToolName = presetLookupRequest
-                ? "video_style_preset_lookup"
-                : presetGenerationRequest || newShortsRequest
-                ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
-                        ? "video_shorts_generate" : null)
-                : contrastedOutput
-                ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
-                        ? output.toolName() : null)
-                : otherVideoRequest
-                ? detectVideoGenerationTool(request, attachmentContext.documentFileIds())
-                : fontListRequest
-                ? "video_font_list"
-                : null;
-
-        if (videoToolName == null
-                && !presetNonExecutionRequest
-                && !presetGenerationRequest
-                && !otherVideoRequest
-                && !contrastedOutput
-                && !newShortsRequest) {
-            videoToolName = detectVideoEditTool(request);
-        }
-
-        if (videoToolName == null
-                && !presetNonExecutionRequest
-                && !presetGenerationRequest
-                && !otherVideoRequest
-                && !contrastedOutput
-                && !newShortsRequest) {
-            videoToolName = detectVideoGenerationTool(request, attachmentContext.documentFileIds());
-        }
-
-        if (presetGenerationRequest && !"video_shorts_generate".equals(videoToolName)) {
+        String videoToolName = policy.blocked() ? null : policy.preferredTool();
+        if (policy.needsSource() && !hasVideoAttachment(request, attachmentContext.documentFileIds())) {
             videoToolName = null;
         }
-
         final String selectedVideoToolName = videoToolName;
-        // The preset only decorates the normal routing result. It cannot force
-        // a shorts route or displace an edit, summary or ordinary chat.
-        boolean selectedPresetGeneration = "video_shorts_generate".equals(selectedVideoToolName)
-                && VideoPresetIntent.selectedPresetId(request, presetIntent) != null;
-
-        boolean missingPresetGenerationSource = (presetGenerationRequest || contrastedOutput || newShortsRequest)
-                && selectedVideoToolName == null;
+        boolean selectedPresetGeneration = VideoRequestPolicy.SHORTS.equals(selectedVideoToolName)
+                && policy.composerPresetId(request) != null;
+        boolean missingPresetGenerationSource = policy.needsSource() && selectedVideoToolName == null;
 
         boolean textOnlyVideoTool =
                 selectedVideoToolName != null
@@ -228,6 +172,17 @@ public class ChatModelRequestFactory {
         if (videoToolName != null && tools.isEmpty()) {
             log.warn("영상 도구를 찾지 못했습니다. toolName={}", videoToolName);
             videoToolName = null;
+        }
+
+        if (videoToolName == null && !presetNonExecutionRequest && !missingPresetGenerationSource) {
+            List<ChatModelMessage> toolMessages = new ArrayList<>(messages);
+            toolMessages.add(new ChatModelMessage("system", """
+                    현재 사용자 메시지의 최종 결과물을 판단하여 필요한 도구만 선택하세요.
+                    실제 새 영상 파일 요청과 제목·대본·썸네일·영상 분석·방법 설명을 구분하세요.
+                    GIF 변환이나 기존 영상 편집은 새 쇼츠 생성이 아닙니다.
+                    부정되거나 불명확한 작업은 실행하지 말고 필요한 내용을 확인하세요.
+                    """));
+            messages = List.copyOf(toolMessages);
         }
 
         if (videoToolName != null) {
@@ -652,264 +607,9 @@ public class ChatModelRequestFactory {
         return new ChatExecutionContext(
                 modelRequest,
                 messageContext.sources(),
-                attachmentContext.documentFileIds()
+                attachmentContext.documentFileIds(),
+                policy
         );
-    }
-
-    private String detectVideoEditTool(ChatRequest request) {
-
-        if (request == null || request.getMessages() == null) {
-            return null;
-        }
-
-        String question = request.getMessages().stream()
-                .filter(message ->
-                        message != null
-                                && "user".equalsIgnoreCase(message.getRole()))
-                .reduce((first, second) -> second)
-                .map(message -> message.getContent())
-                .orElse("");
-
-        if (question == null || question.isBlank()) {
-            return null;
-        }
-
-        String normalized = question.toLowerCase(Locale.ROOT);
-
-        boolean titleTarget = normalized.contains("제목")
-                || normalized.contains("title");
-        boolean titleStyleKeyword = normalized.contains("크기")
-                || normalized.contains("색")
-                || normalized.contains("테두리")
-                || normalized.contains("외곽선")
-                || normalized.contains("위치")
-                || normalized.contains("배경")
-                || normalized.contains("투명")
-                || normalized.contains("크게")
-                || normalized.contains("작게")
-                || normalized.contains("아래로")
-                || normalized.contains("위로")
-                || normalized.contains("size")
-                || normalized.contains("color")
-                || normalized.contains("outline")
-                || normalized.contains("background")
-                || normalized.contains("position");
-        boolean titleStyleEdit = normalized.contains("변경")
-                || normalized.contains("바꿔")
-                || normalized.contains("수정")
-                || normalized.contains("해줘")
-                || normalized.contains("넣어")
-                || normalized.contains("적용")
-                || normalized.contains("제거")
-                || normalized.contains("없애")
-                || normalized.contains("키워")
-                || normalized.contains("줄여")
-                || normalized.contains("내려")
-                || normalized.contains("올려")
-                || normalized.contains("옮겨")
-                || normalized.contains("change")
-                || normalized.contains("set ");
-
-        if (titleTarget && titleStyleKeyword && titleStyleEdit) {
-            log.info("기존 쇼츠 제목 스타일 변경 요청 감지.");
-            return "video_edit";
-        }
-
-        // 제목 또는 자막 폰트 변경
-        boolean fontTarget =
-                normalized.contains("제목")
-                        || normalized.contains("자막")
-                        || normalized.contains("쇼츠")
-                        || normalized.contains("shorts")
-                        || normalized.contains("영상")
-                        || normalized.contains("title")
-                        || normalized.contains("subtitle");
-
-        boolean fontKeyword =
-                normalized.contains("폰트")
-                        || normalized.contains("글꼴")
-                        || normalized.contains("서체")
-                        || normalized.contains("font");
-
-        boolean fontEditAction =
-                normalized.contains("바꿔")
-                        || normalized.contains("변경")
-                        || normalized.contains("수정")
-                        || normalized.contains("교체")
-                        || normalized.contains("적용")
-                        || normalized.contains("해줘")
-                        || normalized.contains("설정해")
-                        || normalized.contains("복원")
-                        || normalized.contains("되돌")
-                        || normalized.contains("change")
-                        || normalized.contains("replace");
-
-        if (fontTarget && fontKeyword && fontEditAction) {
-
-            log.info(
-                    "기존 쇼츠 폰트 변경 요청 감지."
-            );
-
-            return "video_edit";
-        }
-
-        // 편집 이력 및 버전 복원
-        boolean historyOrUndo =
-                normalized.contains("되돌")
-                        || normalized.contains("취소")
-                        || normalized.contains("복원")
-                        || normalized.contains("이력")
-                        || normalized.contains("버전 목록")
-                        || normalized.contains("버전으로");
-
-        if (historyOrUndo
-                && (normalized.contains("쇼츠")
-                || normalized.contains("영상")
-                || normalized.contains("편집")
-                || normalized.contains("버전")
-                || normalized.contains("방금")
-                || normalized.contains("자른")
-                || normalized.contains("제목"))) {
-
-            return "video_edit";
-        }
-
-        // 자막 시간 변경
-        boolean subtitleTiming =
-                (normalized.contains("자막")
-                        || normalized.contains("subtitle"))
-                        && (normalized.contains("늦춰")
-                        || normalized.contains("앞당")
-                        || normalized.contains("싱크")
-                        || normalized.contains("타이밍")
-                        || normalized.contains("밀어")
-                        || normalized.contains("당겨")
-                        || normalized.contains("지연"));
-
-        if (subtitleTiming) {
-            return "video_edit";
-        }
-
-        // 자막 문구 변경
-        boolean subtitleTextEdit =
-                (normalized.contains("자막")
-                        || normalized.contains("subtitle"))
-                        && (normalized.contains("바꿔")
-                        || normalized.contains("교체")
-                        || normalized.contains("수정")
-                        || normalized.contains("삭제")
-                        || normalized.contains("지워")
-                        || normalized.contains("고쳐")
-                        || normalized.contains("오타"));
-
-        if (subtitleTextEdit) {
-            return "video_edit";
-        }
-
-        // 자막 스타일 변경
-        boolean subtitleStyle =
-                (normalized.contains("자막")
-                        || normalized.contains("subtitle"))
-                        && (normalized.contains("색")
-                        || normalized.contains("글씨")
-                        || normalized.contains("크기")
-                        || normalized.contains("위치")
-                        || normalized.contains("테두리")
-                        || normalized.contains("폰트")
-                        || normalized.contains("노란")
-                        || normalized.contains("빨간")
-                        || normalized.contains("파란")
-                        || normalized.contains("하얀")
-                        || normalized.contains("아래")
-                        || normalized.contains("위로"))
-                        && (normalized.contains("바꿔")
-                        || normalized.contains("변경")
-                        || normalized.contains("수정")
-                        || normalized.contains("키워")
-                        || normalized.contains("줄여")
-                        || normalized.contains("넣어")
-                        || normalized.contains("해줘")
-                        || normalized.contains("옮겨"));
-
-        if (subtitleStyle) {
-            return "video_edit";
-        }
-
-        // 기존 제목 및 영상 구간 편집
-        boolean editAction =
-                normalized.contains("바꿔")
-                        || normalized.contains("변경")
-                        || normalized.contains("수정")
-                        || normalized.contains("잘라")
-                        || normalized.contains("자르")
-                        || normalized.contains("줄여")
-                        || normalized.contains("trim")
-                        || normalized.contains("rename")
-                        || normalized.contains("change title");
-
-        boolean editTarget =
-                normalized.contains("쇼츠")
-                        || normalized.contains("shorts")
-                        || normalized.contains("short-form")
-                        || normalized.contains("이 영상")
-                        || normalized.contains("이 동영상")
-                        || normalized.contains("방금 만든")
-                        || normalized.contains("첫 번째")
-                        || normalized.contains("두 번째")
-                        || normalized.contains("세 번째")
-                        || normalized.contains("최근 영상");
-
-        boolean editDetail =
-                normalized.contains("제목")
-                        || normalized.contains("앞부분")
-                        || normalized.contains("뒷부분")
-                        || normalized.contains("마지막")
-                        || normalized.contains("시작")
-                        || normalized.contains("끝부분")
-                        || normalized.contains("초")
-                        || normalized.contains("trim");
-
-        return editAction && editTarget && editDetail
-                ? "video_edit"
-                : null;
-    }
-
-    private String detectVideoGenerationTool(ChatRequest request, List<String> fileIds) {
-        if (request == null || request.getMessages() == null || fileIds == null || fileIds.isEmpty()) {
-            return null;
-        }
-
-        String question = request.getMessages().stream()
-                .filter(message -> message != null && "user".equalsIgnoreCase(message.getRole()))
-                .reduce((first, second) -> second)
-                .map(message -> message.getContent())
-                .orElse("");
-
-        if (question == null || question.isBlank()) {
-            return null;
-        }
-
-        String normalized = (VideoPresetIntent.requestsOtherVideo(question)
-                ? VideoPresetIntent.routingQuestion(question)
-                : question).toLowerCase(Locale.ROOT);
-        boolean creation = normalized.contains("만들") || normalized.contains("생성")
-                || normalized.contains("제작") || normalized.contains("편집")
-                || normalized.contains("create") || normalized.contains("generate");
-        if (!creation) {
-            return null;
-        }
-
-        if (!hasVideoAttachment(request, fileIds)) {
-            return null;
-        }
-
-        if (normalized.contains("드라마") && (normalized.contains("요약") || normalized.contains("줄거리"))) {
-            return "drama_summary_generate";
-        }
-        if (normalized.contains("영상") && normalized.contains("요약")) {
-            return "video_summary_generate";
-        }
-        return null;
     }
 
     private boolean hasVideoAttachment(ChatRequest request, List<String> fileIds) {
@@ -992,131 +692,4 @@ public class ChatModelRequestFactory {
         return VideoPresetIntent.analyze(request).kind() == VideoPresetIntent.Kind.GENERATE_NAMED;
     }
 
-    private boolean detectVideoFontListRequest(
-            ChatRequest request
-    ) {
-        if (request == null || request.getMessages() == null) {
-            return false;
-        }
-
-        String question = request.getMessages()
-                .stream()
-                .filter(message ->
-                        message != null
-                                && "user".equalsIgnoreCase(
-                                message.getRole()
-                        )
-                )
-                .reduce((first, second) -> second)
-                .map(message -> message.getContent())
-                .orElse("");
-
-        if (question.isBlank()) {
-            return false;
-        }
-
-        String normalized = question.toLowerCase(Locale.ROOT);
-
-        boolean fontRequest =
-                normalized.contains("폰트")
-                        || normalized.contains("글꼴")
-                        || normalized.contains("서체")
-                        || normalized.contains("font");
-
-        if (!fontRequest) {
-            return false;
-        }
-
-        // 신규 영상 생성 요청 제외
-        boolean videoCreationRequest =
-                (normalized.contains("쇼츠")
-                        || normalized.contains("shorts")
-                        || normalized.contains("영상")
-                        || normalized.contains("동영상"))
-                        && (normalized.contains("만들")
-                        || normalized.contains("생성")
-                        || normalized.contains("제작")
-                        || normalized.contains("create")
-                        || normalized.contains("generate"));
-
-        if (videoCreationRequest) {
-            return false;
-        }
-
-        // 기존 영상 및 자막 편집 요청 제외
-        boolean fontEditRequest =
-                normalized.contains("바꿔")
-                        || normalized.contains("변경")
-                        || normalized.contains("수정")
-                        || normalized.contains("교체")
-                        || normalized.contains("적용해")
-                        || normalized.contains("적용시켜")
-                        || normalized.contains("설정해")
-                        || normalized.contains("넣어줘");
-
-        if (fontEditRequest) {
-            return false;
-        }
-
-        // 전체 목록 조회
-        boolean listRequest =
-                normalized.contains("목록")
-                        || normalized.contains("리스트")
-                        || normalized.contains("조회")
-                        || normalized.contains("뭐가 있")
-                        || normalized.contains("어떤 폰트")
-                        || normalized.contains("종류")
-                        || normalized.contains("list");
-
-        // 특정 폰트 검색 및 존재 여부 확인
-        boolean searchRequest =
-                normalized.contains("검색")
-                        || normalized.contains("찾아")
-                        || normalized.contains("알려")
-                        || normalized.contains("보여")
-                        || normalized.contains("있어")
-                        || normalized.contains("있나")
-                        || normalized.contains("있니")
-                        || normalized.contains("있냐")
-                        || normalized.contains("있는지")
-                        || normalized.contains("사용 가능")
-                        || normalized.contains("사용할 수")
-                        || normalized.contains("쓸 수")
-                        || normalized.contains("지원")
-                        || normalized.contains("설치")
-                        || normalized.contains("추천")
-                        || normalized.contains("search")
-                        || normalized.contains("find")
-                        || normalized.contains("available");
-
-        // 특정 폰트의 상세 정보 조회
-        boolean detailRequest =
-                normalized.contains("상세")
-                        || normalized.contains("정보")
-                        || normalized.contains("파일명")
-                        || normalized.contains("파일 이름")
-                        || normalized.contains("패밀리")
-                        || normalized.contains("굵기")
-                        || normalized.contains("full name")
-                        || normalized.contains("fullname")
-                        || normalized.contains("family")
-                        || normalized.contains("postscript")
-                        || normalized.contains("filename")
-                        || normalized.contains("font id")
-                        || normalized.contains("폰트 id");
-
-        boolean detected =
-                listRequest || searchRequest || detailRequest;
-
-        if (detected) {
-            log.info(
-                    "영상 폰트 조회 요청 감지. list={}, search={}, detail={}",
-                    listRequest,
-                    searchRequest,
-                    detailRequest
-            );
-        }
-
-        return detected;
-    }
 }

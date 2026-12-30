@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -125,8 +126,8 @@ public class DramaSummaryGenerateTool implements AgentTool {
             long durationSeconds;
 
             try {
-                durationSeconds = Long.parseLong(rawDuration.toString());
-            } catch (NumberFormatException exception) {
+                durationSeconds = new BigDecimal(rawDuration.toString()).longValueExact();
+            } catch (NumberFormatException | ArithmeticException exception) {
                 return ToolResult.failure("durationSeconds는 정수여야 합니다.");
             }
 
