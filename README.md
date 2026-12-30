@@ -27,7 +27,7 @@ SHOW CREATE TABLE video_style_preset;
 
 -   Java 25 LTS
 -   Spring Boot 4.1.4
--   Gradle Wrapper 9.5.1
+-   Gradle Wrapper 9.9.4
 -   Spring MVC / WebFlux
 -   Spring Data JPA
 -   MariaDB
@@ -292,7 +292,8 @@ Windows에서 5173 포트가 예약되어 `EACCES`가 발생하면 사용 가능
 ### 백엔드 (JDK 25 LTS)
 
 JDK 25 (CI와 동일한 [Eclipse Temurin 25](https://adoptium.net/temurin/releases/?version=25) 권장)를 설치합니다.
-Gradle Wrapper 9.5.1을 사용하므로 Gradle을 별도로 설치할 필요는 없습니다.
+Gradle Wrapper 9.9.4를 사용하므로 Gradle을 별도로 설치할 필요는 없습니다.
+Wrapper는 공식 배포본의 [SHA-256 체크섬](https://gradle.org/release-checksums/)을 검증하도록 설정되어 있습니다.
 
 #### Windows JAVA_HOME 설정
 
