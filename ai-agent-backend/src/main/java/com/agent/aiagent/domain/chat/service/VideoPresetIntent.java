@@ -442,7 +442,8 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         if (!unclear && kind != null && !excluded.contains(kind) && isGeneration(body)) {
             if (kind == OutputKind.SHORTS && isExplicitNewShorts(body)) {
                 tool = "video_shorts_generate";
-            } else if (kind == OutputKind.SUMMARY) {
+            } else if (kind == OutputKind.SUMMARY
+                    && (VideoOutputEvidence.createsSummary(body) || VideoOutputEvidence.createsComposedSummary(body))) {
                 tool = body.contains("드라마") ? "drama_summary_generate" : "video_summary_generate";
             }
         }
@@ -465,7 +466,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         return !summary && VIDEO_TARGET.matcher(body).matches() ? OutputKind.VIDEO : null;
     }
 
-    private static String maskQuoted(String question) {
+    static String maskQuoted(String question) {
         return compile(QUOTED).matcher(question).replaceAll(match -> {
             String text = match.group();
             String label = text.substring(1, text.length() - 1);

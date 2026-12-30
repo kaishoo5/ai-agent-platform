@@ -38,13 +38,14 @@ final class VideoToolCallGuard {
         if (policy.preset().kind() == VideoPresetIntent.Kind.MANAGEMENT) {
             return "프리셋 생성, 수정, 삭제는 Settings의 영상 스타일 프리셋에서 할 수 있습니다.";
         }
-        if (SHORTS.equals(policy.preferredTool()) && !offered(offered, SHORTS)) {
+        if (policy.permitsMutation(SHORTS) && !offered(offered, SHORTS)) {
             return "쇼츠 생성에 필요한 영상 파일을 확인하지 못했습니다. 영상을 첨부해 다시 요청해 주세요.";
         }
         if (policy.lookup() && !offered(offered, PRESET_LOOKUP)) {
             return "프리셋 조회 도구를 사용할 수 없습니다. 다시 조회해 주세요.";
         }
-        if (policy.output().contrasted() && !offered(offered, policy.output().toolName())) {
+        if ((policy.output().contrasted() && !offered(offered, policy.output().toolName()))
+                || (policy.needsSource() && !offered(offered, policy.authorizedMutation()))) {
             return "요청한 영상 생성에 필요한 파일을 확인하지 못했습니다. 영상을 첨부해 다시 요청해 주세요.";
         }
         return null;
@@ -75,7 +76,7 @@ final class VideoToolCallGuard {
         // a single authorized creation target. Never let the composer decide.
         boolean competingOutput = originalTools.stream().anyMatch(tool ->
                 VIDEO_MUTATIONS.contains(tool.name()) && !SHORTS.equals(tool.name()));
-        if (shortsCall && ((!SHORTS.equals(policy.preferredTool()) && !policy.lookup())
+        if (shortsCall && ((!policy.permitsMutation(SHORTS) && !policy.lookup())
                 || (policy.preset().kind() == VideoPresetIntent.Kind.OTHER
                     && competingOutput && !policy.output().contrasted()))) {
             return Decision.reject("새 쇼츠를 생성하려는 요청인지 확인해 주세요.");
@@ -101,8 +102,13 @@ final class VideoToolCallGuard {
                 || !offered(currentTools, call.name()))) {
             return Decision.reject("현재 요청에서 사용할 수 없는 도구입니다. 요청한 작업을 확인해 주세요.");
         }
-        if (mutation && (calls.size() != 1 || !calls.getFirst().name().equals(policy.preferredTool()))) {
+        // A null hint is not denial, but the model proposal still needs
+        // affirmative, output-specific authorization independent of routing.
+        if (mutation && (calls.size() != 1 || !policy.permitsMutation(calls.getFirst().name()))) {
             return Decision.reject("실행할 영상 작업이 명확하지 않습니다. 원하는 작업을 확인해 주세요.");
+        }
+        if (mutation && policy.historyOnly() && !"history".equals(calls.getFirst().arguments().get("action"))) {
+            return Decision.reject("편집 이력 조회 요청에서는 영상 편집을 실행할 수 없습니다.");
         }
         return new Decision(null, singleShorts ? selectedPresetId : null);
     }

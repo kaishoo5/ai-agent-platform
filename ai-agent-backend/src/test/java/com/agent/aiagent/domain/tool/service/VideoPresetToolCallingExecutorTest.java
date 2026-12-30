@@ -807,6 +807,129 @@ class VideoPresetToolCallingExecutorTest {
         verifyNoInteractions(processor, presetService);
     }
 
+    @ParameterizedTest
+    @MethodSource("composedSummaryCalls")
+    void 사전_힌트가_없어도_요약_출력에_맞는_모델_호출은_실행한다(
+            String question, String toolName, Map<String, Object> args, List<String> fileIds
+    ) {
+        userMessage(question);
+        when(request.getRoomId()).thenReturn("room");
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        ChatModelToolCall call = new ChatModelToolCall(toolName, args);
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, List.of(call)));
+        when(processor.execute(eq(List.of(call)), any(ToolExecutionContext.class)))
+                .thenReturn(List.of(ToolResult.failure("mock summary result")));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE, "video_summary_generate",
+                "drama_summary_generate", "video_edit"), List.of(), fileIds, null);
+
+        verify(processor).execute(eq(List.of(call)), eq(new ToolExecutionContext("room", fileIds)));
+        verify(provider).chatOnce(any());
+        verifyNoMoreInteractions(provider, processor);
+        verifyNoInteractions(presetService);
+    }
+
+    private static Stream<Arguments> composedSummaryCalls() {
+        return Stream.of(
+                Arguments.of("이 영상 5분으로 요약해서 만들어줘", "video_summary_generate",
+                        Map.of("fileId", "video", "durationSeconds", 300), List.of("video")),
+                Arguments.of("드라마 1화부터 4화까지 요약해서 20분짜리 영상 만들어줘", "drama_summary_generate",
+                        Map.of("episodeFileIds", List.of("e1", "e2", "e3", "e4"), "durationSeconds", 1200),
+                        List.of("e1", "e2", "e3", "e4"))
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("rejectedSummaryCalls")
+    void 사전_힌트가_없어도_다른_결과물이나_중복_호출을_허용하지_않는다(
+            String question, List<ChatModelToolCall> calls
+    ) {
+        userMessage(question);
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, calls));
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE, "video_summary_generate",
+                "drama_summary_generate", "video_edit"), List.of(), List.of("video"), null);
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
+    }
+
+    private static Stream<Arguments> rejectedSummaryCalls() {
+        var summary = new ChatModelToolCall("video_summary_generate", Map.of("fileId", "video"));
+        var drama = new ChatModelToolCall("drama_summary_generate", Map.of("episodeFileIds", List.of("video")));
+        return Stream.of(
+                Arguments.of("이 영상 5분으로 요약해서 만들어줘", List.of(drama)),
+                Arguments.of("드라마 1화부터 4화까지 요약해서 20분짜리 영상 만들어줘", List.of(summary)),
+                Arguments.of("이 영상 5분으로 요약해서 만들어줘", List.of(summary, summary)),
+                Arguments.of("이 영상 5분으로 요약해서 만들어줘", List.of(summary, drama)),
+                Arguments.of("이 영상 글로 요약해줘", List.of(summary)),
+                Arguments.of("이 영상 5분으로 요약해서 제목 만들어줘", List.of(summary)),
+                Arguments.of("이 영상 요약해서 만들어줘", List.of(summary))
+        );
+    }
+
+    @Test
+    void 복합_요약에_해당하는_도구가_제공되지_않으면_모델이나_실행기를_호출하지_않는다() {
+        userMessage("이 영상 5분으로 요약해서 만들어줘");
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE, "video_edit"),
+                List.of(), List.of(), null);
+        verifyNoInteractions(provider, processor, presetService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "프로젝트 버전 변경 방법 알려줘", "쇼츠 제목 변경하는 방법 알려줘", "제목 수정 방법 알려줘",
+            "영상 편집 방법 설명해줘", "자막 위치를 어떻게 변경할 수 있어?", "쇼츠 제목 어떻게 변경해?",
+            "쇼츠 제목 변경하지 말아줘", "쇼츠 편집 이력 보여줘"
+    })
+    void 설명_또는_조회_요청에서_모델의_실제_편집_호출을_차단한다(String question) {
+        userMessage(question);
+        var call = new ChatModelToolCall("video_edit", Map.of("action", "change_title", "title", "new title"));
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, List.of(call)));
+        executor.execute(emitter, request, modelRequest("video_edit", "video_summary_generate"),
+                List.of(), List.of("video"), null);
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
+    }
+
+    @Test
+    void 편집_사용법에_대한_일반_모델_답변은_그대로_전달한다() {
+        userMessage("쇼츠 제목 변경하는 방법 알려줘");
+        String answer = "기존 쇼츠의 편집 화면에서 제목을 변경하고 저장할 수 있습니다.";
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse(answer, true, List.of()));
+
+        executor.execute(emitter, request, modelRequest("video_edit", "video_summary_generate"),
+                List.of(), List.of(), null);
+
+        verify(provider).chatOnce(any());
+        verify(streaming).executeCompletedResponse(same(emitter), same(request), eq(answer), eq(List.of()), eq(List.of()));
+        verifyNoInteractions(processor, presetService);
+        verifyNoMoreInteractions(provider, streaming);
+    }
+
+    @ParameterizedTest
+    @MethodSource("explicitEditCalls")
+    void 실제_편집_및_조회_요청은_기존_실행_컨텍스트를_유지한다(String question, Map<String, Object> args) {
+        userMessage(question);
+        when(request.getRoomId()).thenReturn("room");
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        var call = new ChatModelToolCall("video_edit", args);
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, List.of(call)));
+        when(processor.execute(eq(List.of(call)), any(ToolExecutionContext.class)))
+                .thenReturn(List.of(ToolResult.failure("mock edit result")));
+        executor.execute(emitter, request, modelRequest("video_edit"), List.of(), List.of(), null);
+        verify(processor).execute(eq(List.of(call)), eq(new ToolExecutionContext("room", List.of())));
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(presetService);
+    }
+
+    private static Stream<Arguments> explicitEditCalls() {
+        return Stream.of(
+                Arguments.of("방금 만든 쇼츠 제목 변경해줘", Map.of("action", "change_title", "target", "latest", "title", "new title")),
+                Arguments.of("이전 버전으로 복원해줘", Map.of("action", "undo", "target", "latest")),
+                Arguments.of("자막 위치를 위로 올려줘", Map.of("action", "subtitle_style", "subtitlePosition", "top")),
+                Arguments.of("쇼츠 편집 이력 보여줘", Map.of("action", "history"))
+        );
+    }
+
     private void userMessage(String question) {
         ChatMessageRequest message = new ChatMessageRequest();
         message.setRole("user");

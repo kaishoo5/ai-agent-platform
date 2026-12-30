@@ -225,6 +225,70 @@ class VideoPresetIntentTest {
         }
     }
 
+    @Test
+    void 사전_라우팅_힌트와_동영상_요약_실행_허가는_독립적이다() {
+        for (var entry : java.util.Map.of(
+                "이 영상 5분으로 요약해서 만들어줘", VideoRequestPolicy.SUMMARY,
+                "이 영상 요약해서 5분짜리 영상 만들어줘", VideoRequestPolicy.SUMMARY,
+                "드라마 1화부터 4화까지 요약해서 20분짜리 영상 만들어줘", VideoRequestPolicy.DRAMA
+        ).entrySet()) {
+            ChatRequest request = selectedRequest(entry.getKey());
+            VideoRequestPolicy policy = VideoRequestPolicy.from(request, List::of);
+            assertThat(policy.preferredTool()).as(entry.getKey()).isNull();
+            assertThat(policy.permitsMutation(entry.getValue())).isTrue();
+            assertThat(policy.needsSource()).isTrue();
+            assertThat(policy.permitsMutation(VideoRequestPolicy.SHORTS)).isFalse();
+            assertThat(policy.permitsMutation(VideoRequestPolicy.EDIT)).isFalse();
+            assertThat(policy.composerPresetId(request)).isNull();
+        }
+
+        for (String question : List.of(
+                "이 영상 글로 요약해줘",
+                "이 영상 요약해서 만들어줘",
+                "이 영상 5분으로 요약해서 제목 만들어줘",
+                "쇼츠 말고 요약 영상 제목 만들어줘",
+                "이 영상 요약하지 말고 만들어줘"
+        )) {
+            VideoRequestPolicy policy = VideoRequestPolicy.from(selectedRequest(question), List::of);
+            assertThat(policy.permitsMutation(VideoRequestPolicy.SUMMARY)).as(question).isFalse();
+            assertThat(policy.permitsMutation(VideoRequestPolicy.DRAMA)).as(question).isFalse();
+        }
+    }
+
+    @Test
+    void 편집_명령과_사용법_질문을_구분한다() {
+        for (String question : List.of(
+                "방금 만든 쇼츠 제목 변경해줘",
+                "이전 버전으로 복원해줘",
+                "자막 위치를 위로 올려줘",
+                "기존 쇼츠 제목 폰트를 바꿔줘",
+                "쇼츠 제목 크게 해줘"
+        )) {
+            VideoRequestPolicy policy = VideoRequestPolicy.from(selectedRequest(question), List::of);
+            assertThat(policy.preferredTool()).as(question).isEqualTo(VideoRequestPolicy.EDIT);
+            assertThat(policy.permitsMutation(VideoRequestPolicy.EDIT)).isTrue();
+            assertThat(policy.historyOnly()).isFalse();
+        }
+
+        for (String question : List.of(
+                "프로젝트 버전 변경 방법 알려줘",
+                "쇼츠 제목 변경하는 방법 알려줘",
+                "제목 수정 방법 알려줘",
+                "영상 편집 방법 설명해줘",
+                "자막 위치를 어떻게 변경할 수 있어?",
+                "쇼츠 제목 어떻게 변경해?",
+                "쇼츠 제목 변경하지 말아줘"
+        )) {
+            VideoRequestPolicy policy = VideoRequestPolicy.from(selectedRequest(question), List::of);
+            assertThat(policy.preferredTool()).as(question).isNull();
+            assertThat(policy.permitsMutation(VideoRequestPolicy.EDIT)).isFalse();
+        }
+
+        VideoRequestPolicy history = VideoRequestPolicy.from(selectedRequest("쇼츠 편집 이력 보여줘"), List::of);
+        assertThat(history.preferredTool()).isEqualTo(VideoRequestPolicy.EDIT);
+        assertThat(history.historyOnly()).isTrue();
+    }
+
     private ChatRequest selectedRequest(String question) {
         ChatMessageRequest message = new ChatMessageRequest();
         message.setRole("user");

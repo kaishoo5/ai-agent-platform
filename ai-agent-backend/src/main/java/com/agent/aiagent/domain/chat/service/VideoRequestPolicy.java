@@ -16,7 +16,9 @@ public record VideoRequestPolicy(
         VideoPresetIntent preset,
         VideoPresetIntent.OutputSelection output,
         boolean otherVideoRequest,
-        String preferredTool
+        String preferredTool,
+        String authorizedMutation,
+        boolean historyOnly
 ) {
     public static final String SHORTS = "video_shorts_generate";
     public static final String SUMMARY = "video_summary_generate";
@@ -32,41 +34,46 @@ public record VideoRequestPolicy(
         VideoPresetIntent intent = VideoPresetIntent.analyze(question, savedNames);
         VideoPresetIntent.OutputSelection output = VideoPresetIntent.outputSelection(question);
         boolean otherVideo = VideoPresetIntent.requestsOtherVideo(question);
+        String scoped = VideoPresetIntent.maskQuoted(VideoPresetIntent.routingQuestion(question))
+                .strip().toLowerCase(Locale.ROOT);
         String preferred = switch (intent.kind()) {
             case AMBIGUOUS, MANAGEMENT -> null;
             case GENERATE_NAMED, GENERATE_DEFAULT -> SHORTS;
             case LOOKUP_LIST, LOOKUP_DETAIL -> PRESET_LOOKUP;
             case OTHER -> output.contrasted() ? output.toolName()
-                    : preferredTool(question, otherVideo);
+                    : preferredTool(question, scoped, otherVideo);
         };
-        return new VideoRequestPolicy(intent, output, otherVideo, preferred);
+        // A routing hint and permission to execute are different. A composed
+        // request can authorize a single output without forcing a Tool choice.
+        String authorized = preferred != null && VIDEO_MUTATIONS.contains(preferred) ? preferred : null;
+        if (intent.kind() == VideoPresetIntent.Kind.OTHER && !output.contrasted()
+                && preferred == null && VideoOutputEvidence.createsComposedSummary(scoped)) {
+            authorized = summaryTool(scoped);
+        }
+        return new VideoRequestPolicy(intent, output, otherVideo, preferred, authorized,
+                EDIT.equals(authorized) && VideoOutputEvidence.requestsHistory(scoped));
     }
 
-    private static String preferredTool(String question, boolean otherVideo) {
+    private static String preferredTool(String question, String text, boolean otherVideo) {
         if (!otherVideo && VideoPresetIntent.requestsNewShorts(question)) {
             return SHORTS;
         }
-        String text = VideoPresetIntent.routingQuestion(question).toLowerCase(Locale.ROOT);
-
         // Compatibility hints for explicit existing output requests. General
         // questions and less clear wording remain available to the model.
         boolean video = hasAny(text, "영상", "동영상", "쇼츠", "video", "shorts", "드라마");
         if (VideoOutputEvidence.createsSummary(text)) {
-            return text.contains("드라마") ? DRAMA : SUMMARY;
+            return summaryTool(text);
         }
 
-        boolean editTarget = video || hasAny(text, "제목", "자막", "title", "subtitle", "버전", "편집", "방금");
-        boolean editAction = hasAny(text, "변경", "바꿔", "수정", "교체", "복원", "되돌",
-                "삭제", "지워", "잘라", "자르", "줄여", "키워", "옮겨", "앞당", "늦춰",
-                "밀어", "당겨", "이력", "버전 목록", "버전으로", "취소", "고쳐",
-                "trim", "rename", "change", "replace", "undo", "restore");
+        boolean editTarget = video || hasAny(text, "제목", "자막", "title", "subtitle",
+                "이전 버전", "버전으로", "편집 이력", "버전 이력", "버전 목록");
         boolean style = hasAny(text, "폰트", "글꼴", "서체", "font", "글씨", "크기", "색",
                 "위치", "배경", "테두리", "외곽선", "투명", "크게", "작게", "아래로", "위로",
                 "size", "color", "outline", "position");
-        boolean styleAction = hasAny(text, "적용", "해줘", "넣어", "설정해", "제거", "없애",
-                "내려", "올려", "set ");
-        if (editTarget && !VideoOutputEvidence.hasNegatedAction(text)
-                && (editAction || (style && styleAction))) {
+        // Merely mentioning an editing verb is not permission to modify a
+        // video. Require an actual edit request (or an explicit history query).
+        if (editTarget && (VideoOutputEvidence.requestsEdit(text, style)
+                || VideoOutputEvidence.requestsHistory(text))) {
             return EDIT;
         }
         if (hasAny(text, "폰트", "글꼴", "서체", "font")
@@ -78,6 +85,10 @@ public record VideoRequestPolicy(
             return FONT_LIST;
         }
         return null;
+    }
+
+    private static String summaryTool(String text) {
+        return text.contains("드라마") ? DRAMA : SUMMARY;
     }
 
     private static boolean hasAny(String text, String... terms) {
@@ -108,12 +119,16 @@ public record VideoRequestPolicy(
                 || preset.kind() == VideoPresetIntent.Kind.MANAGEMENT;
     }
 
+    public boolean permitsMutation(String toolName) {
+        return !blocked() && authorizedMutation != null && authorizedMutation.equals(toolName);
+    }
+
     public boolean needsSource() {
-        return SOURCE_TOOLS.contains(preferredTool == null ? "" : preferredTool);
+        return authorizedMutation != null && SOURCE_TOOLS.contains(authorizedMutation);
     }
 
     public String composerPresetId(ChatRequest request) {
-        if (!SHORTS.equals(preferredTool) || namedGeneration() || defaultGeneration()) {
+        if (!permitsMutation(SHORTS) || namedGeneration() || defaultGeneration()) {
             return null;
         }
         String id = request.getVideoStylePresetId();

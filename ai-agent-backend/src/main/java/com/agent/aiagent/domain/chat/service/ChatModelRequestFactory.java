@@ -80,16 +80,17 @@ public class ChatModelRequestFactory {
         boolean hasZipAttachment = hasZipAttachment(request.getRoomId(), attachmentContext.documentFileIds());
 
         String videoToolName = policy.blocked() ? null : policy.preferredTool();
-        if (policy.needsSource() && !hasVideoAttachment(request, attachmentContext.documentFileIds())) {
+        boolean missingVideoSource = policy.needsSource()
+                && !hasVideoAttachment(request, attachmentContext.documentFileIds());
+        if (missingVideoSource) {
             videoToolName = null;
         }
         final String selectedVideoToolName = videoToolName;
         boolean selectedPresetGeneration = VideoRequestPolicy.SHORTS.equals(selectedVideoToolName)
                 && policy.composerPresetId(request) != null;
-        boolean missingPresetGenerationSource = policy.needsSource() && selectedVideoToolName == null;
 
-        boolean textOnlyVideoTool =
-                selectedVideoToolName != null
+        boolean textOnlyVideoTool = (!missingVideoSource && policy.needsSource())
+                || (selectedVideoToolName != null
                         && Set.of(
                         "video_shorts_generate",
                         "video_summary_generate",
@@ -97,7 +98,7 @@ public class ChatModelRequestFactory {
                         "video_edit",
                         "video_font_list",
                         "video_style_preset_lookup"
-                ).contains(selectedVideoToolName);
+                ).contains(selectedVideoToolName));
 
         List<String> effectiveImages =
                 textOnlyVideoTool
@@ -109,7 +110,7 @@ public class ChatModelRequestFactory {
             log.info(
                     "영상 Tool 실행을 위한 이미지 컨텍스트 제외. roomId={}, toolName={}, excludedImageCount={}",
                     request.getRoomId(),
-                    selectedVideoToolName,
+                    selectedVideoToolName != null ? selectedVideoToolName : policy.authorizedMutation(),
                     attachmentContext.encodedImages().size()
             );
         }
@@ -130,7 +131,7 @@ public class ChatModelRequestFactory {
                 toolRegistry.getSpecifications()
                         .stream()
                         .filter(specification ->
-                                !presetNonExecutionRequest && !missingPresetGenerationSource
+                                !presetNonExecutionRequest && !missingVideoSource
                         )
                         .filter(specification -> !otherVideoRequest
                                 || !"video_shorts_generate".equals(specification.name()))
@@ -174,11 +175,12 @@ public class ChatModelRequestFactory {
             videoToolName = null;
         }
 
-        if (videoToolName == null && !presetNonExecutionRequest && !missingPresetGenerationSource) {
+        if (videoToolName == null && !presetNonExecutionRequest && !missingVideoSource) {
             List<ChatModelMessage> toolMessages = new ArrayList<>(messages);
             toolMessages.add(new ChatModelMessage("system", """
                     현재 사용자 메시지의 최종 결과물을 판단하여 필요한 도구만 선택하세요.
                     실제 새 영상 파일 요청과 제목·대본·썸네일·영상 분석·방법 설명을 구분하세요.
+                    사용법이나 설명을 요청하면 편집 도구를 호출하지 말고 답변하세요.
                     GIF 변환이나 기존 영상 편집은 새 쇼츠 생성이 아닙니다.
                     부정되거나 불명확한 작업은 실행하지 말고 필요한 내용을 확인하세요.
                     """));
