@@ -2,6 +2,7 @@ package com.agent.aiagent.domain.file.service;
 
 import com.agent.aiagent.domain.chat.repository.ChatRoomRepository;
 import com.agent.aiagent.domain.file.dto.RagSearchInspectorRequest;
+import com.agent.aiagent.domain.file.dto.RagSearchComparisonResponse;
 import com.agent.aiagent.domain.file.dto.RagSearchInspectorResponse;
 import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
@@ -28,6 +29,19 @@ public class RagSearchInspectorService {
     public RagSearchInspectorResponse inspect(RagSearchInspectorRequest request) {
         int topK = request.topK() == null ? 5 : request.topK();
         RagSearchMode mode = request.mode() == null ? RagSearchMode.HYBRID : request.mode();
+        Map<String, ChatFile> permitted = validate(request, topK);
+        return response(mode, search.inspect(request.roomId(), request.fileIds(), request.question().strip(), topK, mode), permitted);
+    }
+
+    public RagSearchComparisonResponse compare(RagSearchInspectorRequest request) {
+        int topK = request.topK() == null ? 5 : request.topK();
+        Map<String, ChatFile> permitted = validate(request, topK);
+        RagSearchComparison comparison = search.compare(request.roomId(), request.fileIds(), request.question().strip(), topK);
+        return new RagSearchComparisonResponse(comparison.sharedMillis(), comparison.embeddingMillis(), comparison.totalMillis(),
+                comparison.results().entrySet().stream().map(entry -> response(entry.getKey(), entry.getValue(), permitted)).toList());
+    }
+
+    private Map<String, ChatFile> validate(RagSearchInspectorRequest request, int topK) {
         if (topK < 1 || topK > 20 || request.fileIds() == null || request.fileIds().isEmpty()
                 || request.fileIds().stream().anyMatch(id -> id == null || id.isBlank())
                 || new HashSet<>(request.fileIds()).size() != request.fileIds().size()
@@ -43,14 +57,17 @@ public class RagSearchInspectorService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "현재 채팅방에서 선택한 파일을 찾을 수 없습니다.");
         }
 
-        RagSearchInspection inspection = search.inspect(request.roomId(), request.fileIds(), request.question().strip(), topK, mode);
+        return permitted;
+    }
+
+    private RagSearchInspectorResponse response(RagSearchMode mode, RagSearchInspection inspection, Map<String, ChatFile> permitted) {
         var hits = inspection.hits().stream().map(hit -> {
             var chunk = hit.chunk();
             ChatFile file = permitted.get(chunk.getFileId());
             return new RagSearchInspectorResponse.Hit(hit.rank(), file.getId(), file.getOriginalName(),
                     file.getExtension(), chunk.getChunkIndex(), hit.vectorSimilarity(), hit.keywordCoverage(),
                     hit.keywordScore(), hit.vectorRank(), hit.keywordRank(), hit.rrfScore(), hit.selected(),
-                    chunk.getStartMillis(), chunk.getEndMillis(), chunk.getContent());
+                    chunk.getStartMillis(), chunk.getEndMillis(), chunk.getContent(), chunk.getId());
         }).toList();
         return new RagSearchInspectorResponse(mode, inspection.diagnostics(), inspection.parameters(), hits);
     }

@@ -26,7 +26,8 @@ public record RagSearchInspectorResponse(
             boolean selected,
             Long startMillis,
             Long endMillis,
-            String content
+            String content,
+            String chunkId
     ) {
     }
 }

@@ -33,12 +33,41 @@ public class EmbeddingFileChunkSearchService {
      * Question embedding calls remain at most one per distinct query.
      */
     public List<RetrievedChunk> searchQueries(String roomId, List<String> fileIds, List<String> questions, int topK) {
-        return execute(roomId, fileIds, questions, topK, RagSearchMode.HYBRID, null);
+        if (!StringUtils.hasText(roomId) || fileIds == null || fileIds.isEmpty() || questions == null || topK <= 0) {
+            return List.of();
+        }
+        List<String> queries = questions.stream().filter(StringUtils::hasText).distinct().toList();
+        if (queries.isEmpty()) {
+            return List.of();
+        }
+        long started = System.nanoTime();
+        Prepared prepared = prepareData(roomId, fileIds, queries, true, true);
+        double sharedMillis = elapsedMillis(started);
+        List<RetrievedChunk> result = rank(prepared, topK, RagSearchMode.HYBRID, null);
+        log.debug("RAG search sharedMillis={}, totalMillis={}, finalChunks={}", sharedMillis, elapsedMillis(started), result.size());
+        return result;
     }
 
     public RagSearchInspection inspect(String roomId, List<String> fileIds, String question, int topK, RagSearchMode mode) {
         Trace trace = new Trace();
-        List<RetrievedChunk> selected = execute(roomId, fileIds, List.of(question), topK, mode, trace);
+        Prepared prepared = prepareData(roomId, fileIds, List.of(question), mode.vectorEnabled(), mode.keywordEnabled());
+        return inspectPrepared(prepared, topK, mode, trace);
+    }
+
+    public RagSearchComparison compare(String roomId, List<String> fileIds, String question, int topK) {
+        long started = System.nanoTime();
+        Prepared prepared = prepareData(roomId, fileIds, List.of(question), true, true);
+        double sharedMillis = elapsedMillis(started);
+        Map<RagSearchMode, RagSearchInspection> results = new LinkedHashMap<>();
+        for (RagSearchMode mode : List.of(RagSearchMode.HYBRID, RagSearchMode.VECTOR, RagSearchMode.KEYWORD)) {
+            results.put(mode, inspectPrepared(prepared, topK, mode, new Trace()));
+        }
+        return new RagSearchComparison(sharedMillis, prepared.queries().getFirst().embeddingMillis(),
+                elapsedMillis(started), Collections.unmodifiableMap(results));
+    }
+
+    private RagSearchInspection inspectPrepared(Prepared prepared, int topK, RagSearchMode mode, Trace trace) {
+        List<RetrievedChunk> selected = rank(prepared, topK, mode, trace);
         Set<String> selectedIds = new HashSet<>();
         List<RetrievedChunk> ordered = new ArrayList<>(selected);
         selected.forEach(result -> selectedIds.add(result.chunk().getId()));
@@ -64,7 +93,7 @@ public class EmbeddingFileChunkSearchService {
                     trace.keywordRanks.get(id), result.finalScore()));
         }
         return new RagSearchInspection(List.copyOf(hits), new RagSearchInspection.Diagnostics(
-                new HashSet<>(fileIds).size(), trace.chunks,
+                prepared.fileCount(), prepared.chunkCount(),
                 mode.vectorEnabled() && !trace.embeddingUnavailable ? trace.vectorCount : null,
                 mode.keywordEnabled() ? trace.keywordCount : null,
                 trace.fused.size(), trace.duplicateIds.size() + fusedDuplicates, selected.size(),
@@ -74,98 +103,108 @@ public class EmbeddingFileChunkSearchService {
                         properties.getPreferredChunksPerFile(), properties.getDiversityScoreRatio()));
     }
 
-    private List<RetrievedChunk> execute(String roomId, List<String> fileIds, List<String> questions, int topK,
-                                         RagSearchMode mode, Trace trace) {
-        if (!StringUtils.hasText(roomId) || fileIds == null || fileIds.isEmpty()
-                || questions == null || topK <= 0) {
-            return List.of();
-        }
-        List<String> queries = questions.stream().filter(StringUtils::hasText).distinct().toList();
-        if (queries.isEmpty()) {
-            return List.of();
-        }
-        long started = System.nanoTime();
+    /**
+     * Shared immutable evidence for every mode. No additional DB access, embedding call or
+     * vector deserialization occurs during rank(). Operational multi-query uses the same scan.
+     */
+    private Prepared prepareData(String roomId, List<String> fileIds, List<String> questions,
+                                 boolean useVector, boolean useKeyword) {
         List<ChatFileChunk> chunks = chatFileChunkRepository
                 .findAllByRoomIdAndFileIdInOrderByFileIdAscChunkIndexAsc(roomId, fileIds);
         Set<String> allowedFiles = new HashSet<>(fileIds);
-        List<QueryCandidates> candidates = queries.stream().map(question -> prepare(question, mode, trace)).toList();
-        boolean useVectors = candidates.stream().anyMatch(candidate -> candidate.vector != null);
-        int invalidVectors = 0;
-
-        // Existing LONGTEXT storage has no vector index; only the permitted room/files are scanned.
+        List<PreparedQuery> queries = questions.stream()
+                .map(question -> prepareQuestion(question, useVector, useKeyword)).toList();
+        boolean hasVector = queries.stream().anyMatch(candidate -> candidate.vector() != null);
+        int scopedChunks = 0;
         for (ChatFileChunk chunk : chunks) {
             if (!roomId.equals(chunk.getRoomId()) || !allowedFiles.contains(chunk.getFileId())) {
                 continue;
             }
-            if (trace != null) {
-                trace.chunks++;
-            }
+            scopedChunks++;
             if (!StringUtils.hasText(chunk.getContent())) {
                 continue;
             }
-            double[] vector = useVectors ? storedVector(chunk) : null;
-            if (useVectors && vector == null) {
-                invalidVectors++;
-            }
-            RagKeywordMatcher.Document document = mode.keywordEnabled() ? RagKeywordMatcher.document(chunk.getContent()) : null;
-            for (QueryCandidates candidate : candidates) {
-                boolean vectorComputed = candidate.vector != null && vector != null && candidate.vector.length == vector.length;
-                double similarity = cosine(candidate.vector, vector);
-                RagKeywordMatcher.Match match = document == null ? null : RagKeywordMatcher.match(candidate.query, document);
-                RetrievedChunk scored = new RetrievedChunk(chunk, similarity, match == null ? 0 : match.score(), 0);
-                boolean vectorMatch = vectorComputed && similarity >= properties.getMinVectorScore();
-                boolean keywordMatch = match != null && match.coverage() > 0
-                        && match.coverage() >= properties.getMinKeywordCoverage();
-                if (vectorMatch) {
-                    candidate.vectorMatches.add(scored);
-                }
-                if (keywordMatch) {
-                    candidate.keywordMatches.add(scored);
-                }
-                if (trace != null && (vectorMatch || keywordMatch)) {
-                    trace.scores.put(chunk.getId(), new Scores(vectorComputed ? similarity : null,
-                            match == null ? null : match.coverage(), match == null ? null : match.score()));
+            double[] vector = hasVector ? storedVector(chunk) : null;
+            RagKeywordMatcher.Document document = useKeyword ? RagKeywordMatcher.document(chunk.getContent()) : null;
+            for (PreparedQuery query : queries) {
+                Double similarity = query.vector() != null && vector != null && query.vector().length == vector.length
+                        ? cosine(query.vector(), vector) : null;
+                RagKeywordMatcher.Match match = document == null ? null : RagKeywordMatcher.match(query.query(), document);
+                // Store only threshold-eligible evidence; retain both raw scores for mode-specific diagnostics.
+                if ((similarity != null && similarity >= properties.getMinVectorScore())
+                        || (match != null && match.coverage() > 0 && match.coverage() >= properties.getMinKeywordCoverage())) {
+                    query.evidence().add(new Evidence(chunk, similarity, match));
                 }
             }
         }
+        return new Prepared(allowedFiles.size(), scopedChunks, queries);
+    }
 
+    private List<RetrievedChunk> rank(Prepared prepared, int topK, RagSearchMode mode, Trace trace) {
+        long started = System.nanoTime();
         Map<String, RetrievedChunk> merged = new LinkedHashMap<>();
         int vectorCount = 0;
         int keywordCount = 0;
         int combinedCount = 0;
         boolean fallback = false;
-        for (QueryCandidates candidate : candidates) {
-            vectorCount += candidate.vectorMatches.size();
-            keywordCount += candidate.keywordMatches.size();
-            fallback |= mode == RagSearchMode.HYBRID && (candidate.vector == null
-                    || (candidate.vectorMatches.isEmpty() && !candidate.keywordMatches.isEmpty()));
-            List<RetrievedChunk> fused = fuse(candidate, topK, trace);
+        for (PreparedQuery query : prepared.queries()) {
+            QueryCandidates candidates = new QueryCandidates();
+            for (Evidence evidence : query.evidence()) {
+                // Keep pure Vector Only as a diagnostic of semantic retrieval. Hybrid and Keyword
+                // require direct evidence for a single explicit numeric lookup (not comparisons/ranges).
+                RagKeywordMatcher.Match match = mode.keywordEnabled() ? evidence.keyword() : null;
+                if (match != null && !match.numericCompatible()) {
+                    continue;
+                }
+                Double similarity = mode.vectorEnabled() ? evidence.similarity() : null;
+                // Uncomputed channels remain null in diagnostics, while RetrievedChunk retains its existing primitive API.
+                RetrievedChunk scored = new RetrievedChunk(evidence.chunk(), similarity == null ? 0 : similarity,
+                        match == null ? 0 : match.score(), 0);
+                boolean vectorMatch = similarity != null && similarity >= properties.getMinVectorScore();
+                boolean keywordMatch = match != null && match.coverage() > 0
+                        && match.coverage() >= properties.getMinKeywordCoverage();
+                if (vectorMatch) {
+                    candidates.vectorMatches.add(scored);
+                }
+                if (keywordMatch) {
+                    candidates.keywordMatches.add(scored);
+                }
+                if (trace != null && (vectorMatch || keywordMatch)) {
+                    trace.scores.put(scored.chunk().getId(), new Scores(similarity,
+                            match == null ? null : match.coverage(), match == null ? null : match.score()));
+                }
+            }
+            vectorCount += candidates.vectorMatches.size();
+            keywordCount += candidates.keywordMatches.size();
+            fallback |= mode == RagSearchMode.HYBRID && (query.vector() == null
+                    || (candidates.vectorMatches.isEmpty() && !candidates.keywordMatches.isEmpty()));
+            List<RetrievedChunk> fused = fuse(candidates, topK, trace);
             if (trace != null) {
                 trace.fused = fused;
+                trace.embeddingMillis = mode.vectorEnabled() ? query.embeddingMillis() : null;
+                trace.embeddingUnavailable = mode.vectorEnabled() && query.vector() == null;
             }
             combinedCount += fused.size();
-            // Across paraphrases keep the best fused rank, not extra votes for a repeated chunk.
             for (RetrievedChunk result : diverse(fused, topK)) {
                 merged.merge(result.chunk().getId(), result,
                         (first, second) -> first.finalScore() >= second.finalScore() ? first : second);
             }
         }
-        List<RetrievedChunk> result = diverse(new ArrayList<>(merged.values()), topK * queries.size());
+        List<RetrievedChunk> result = diverse(new ArrayList<>(merged.values()), topK * prepared.queries().size());
         if (trace != null) {
             trace.vectorCount = vectorCount;
             trace.keywordCount = keywordCount;
             trace.fallback = fallback;
         }
-        // A single-query caller receives precisely the original topK contract.
-        log.debug("RAG hybrid search queries={}, scopedChunks={}, vectorCandidates={}, keywordCandidates={}, fusedCandidates={}, finalChunks={}, invalidStoredVectors={}, fallback={}, elapsedMs={}",
-                queries.size(), chunks.size(), vectorCount, keywordCount, combinedCount, result.size(), invalidVectors, fallback,
-                (System.nanoTime() - started) / 1_000_000.0);
+        log.debug("RAG rank mode={}, queries={}, scopedChunks={}, vectorCandidates={}, keywordCandidates={}, fusedCandidates={}, finalChunks={}, fallback={}, rankMillis={}",
+                mode, prepared.queries().size(), prepared.chunkCount(), vectorCount, keywordCount, combinedCount, result.size(), fallback, elapsedMillis(started));
         return result;
     }
 
-    private QueryCandidates prepare(String question, RagSearchMode mode, Trace trace) {
+    private PreparedQuery prepareQuestion(String question, boolean useVector, boolean useKeyword) {
         double[] vector = null;
-        if (mode.vectorEnabled()) {
+        Double embeddingMillis = null;
+        if (useVector) {
             long embeddingStarted = System.nanoTime();
             try {
                 List<List<Double>> embeddings = embeddingProvider.embed(List.of(question));
@@ -173,15 +212,12 @@ public class EmbeddingFileChunkSearchService {
                     vector = unitVector(embeddings.getFirst());
                 }
             } catch (RuntimeException exception) {
-                // Do not log provider messages, query text or embeddings.
                 log.debug("RAG question embedding unavailable ({})", exception.getClass().getSimpleName());
             }
-            if (trace != null) {
-                trace.embeddingMillis = elapsedMillis(embeddingStarted);
-                trace.embeddingUnavailable = vector == null;
-            }
+            embeddingMillis = elapsedMillis(embeddingStarted);
         }
-        return new QueryCandidates(mode.keywordEnabled() ? RagKeywordMatcher.query(question) : null, vector);
+        return new PreparedQuery(useKeyword ? RagKeywordMatcher.query(question) : null, vector,
+                embeddingMillis, new ArrayList<>());
     }
 
     private double[] storedVector(ChatFileChunk chunk) {
@@ -323,7 +359,6 @@ public class EmbeddingFileChunkSearchService {
         private final Map<String, Integer> keywordRanks = new HashMap<>();
         private final Set<String> duplicateIds = new HashSet<>();
         private List<RetrievedChunk> fused = List.of();
-        private int chunks;
         private int vectorCount;
         private int keywordCount;
         private Double embeddingMillis;
@@ -331,15 +366,18 @@ public class EmbeddingFileChunkSearchService {
         private boolean fallback;
     }
 
+    private record Evidence(ChatFileChunk chunk, Double similarity, RagKeywordMatcher.Match keyword) {
+    }
+
+    private record PreparedQuery(RagKeywordMatcher.Query query, double[] vector, Double embeddingMillis,
+                                 List<Evidence> evidence) {
+    }
+
+    private record Prepared(int fileCount, int chunkCount, List<PreparedQuery> queries) {
+    }
+
     private static final class QueryCandidates {
-        private final RagKeywordMatcher.Query query;
-        private final double[] vector;
         private final List<RetrievedChunk> vectorMatches = new ArrayList<>();
         private final List<RetrievedChunk> keywordMatches = new ArrayList<>();
-
-        private QueryCandidates(RagKeywordMatcher.Query query, double[] vector) {
-            this.query = query;
-            this.vector = vector;
-        }
     }
 }

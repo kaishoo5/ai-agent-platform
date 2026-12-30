@@ -2,16 +2,19 @@ import {useEffect, useRef, useState} from "react";
 import {Link} from "react-router-dom";
 import axios from "axios";
 import {getChatFiles, getChatRooms, type ChatFileResponse} from "../../api/chatApi";
-import {inspectRagSearch} from "../../api/ragSearchApi";
+import {compareRagSearch, inspectRagSearch} from "../../api/ragSearchApi";
 import {formatSourceTime} from "../../components/chat/sourcePreviewUtils";
 import type {ChatRoomResponse} from "../../types/chat";
-import type {RagSearchHit, RagSearchInspectorResponse, RagSearchMode} from "../../types/ragSearch";
+import type {RagSearchComparisonResponse, RagSearchHit, RagSearchInspectorResponse, RagSearchMode} from "../../types/ragSearch";
 import "../../styles/rag-inspector.css";
 
-const modes: {value: RagSearchMode; label: string}[] = [
+type SearchSelection = RagSearchMode | "COMPARE";
+
+const modes: {value: SearchSelection; label: string}[] = [
     {value: "HYBRID", label: "Hybrid Search"},
     {value: "VECTOR", label: "Vector Search Only"},
     {value: "KEYWORD", label: "Keyword Search Only"},
+    {value: "COMPARE", label: "전체 비교 (3개 방식)"},
 ];
 
 function decimal(value: number | null, digits = 4): string {
@@ -137,6 +140,72 @@ function Results({response}: {response: RagSearchInspectorResponse}) {
     );
 }
 
+function ComparisonResults({comparison}: {comparison: RagSearchComparisonResponse}) {
+    const membership = new Map<string, Set<RagSearchMode>>();
+    for (const result of comparison.results) {
+        for (const hit of result.hits.filter(hit => hit.selected)) {
+            const known = membership.get(hit.chunkId) ?? new Set<RagSearchMode>();
+            known.add(result.mode);
+            membership.set(hit.chunkId, known);
+        }
+    }
+    const common = [...membership.values()].filter(value => value.size === 3).length;
+    const sharedTwo = [...membership.values()].filter(value => value.size === 2).length;
+    const unique = [...membership.values()].filter(value => value.size === 1).length;
+
+    return (
+        <>
+            <section className="settings-section rag-section" aria-label="전체 비교 진단">
+                <div className="settings-section-heading">
+                    <div><h3>전체 비교 · Reranking 이전</h3><p>동일 Chunk와 질문 Embedding을 한 번 준비하고 세 가지 순위를 독립 계산했습니다. 공통 여부는 실제 Top K Chunk ID 기준입니다.</p></div>
+                </div>
+                <dl className="rag-metrics">
+                    <div><dt>공유 준비 시간</dt><dd>{decimal(comparison.sharedMillis, 2)} ms</dd></div>
+                    <div><dt>공유 Embedding 시간</dt><dd>{comparison.embeddingMillis == null ? "미계산" : `${decimal(comparison.embeddingMillis, 2)} ms`}</dd></div>
+                    <div><dt>전체 검색 시간</dt><dd>{decimal(comparison.totalMillis, 2)} ms</dd></div>
+                    <div><dt>3개 방식 공통</dt><dd>{common}</dd></div>
+                    <div><dt>2개 방식 공통</dt><dd>{sharedTwo}</dd></div>
+                    <div><dt>개별 방식 결과</dt><dd>{unique}</dd></div>
+                </dl>
+                <p className="rag-explanation">개별 계산 시간은 공유 준비 시간을 제외한 순위 계산 및 진단 구성 시간입니다. Vector Only는 순수 유사도, Keyword/Hybrid는 명시적인 단일 숫자/버전 근거도 확인합니다. 점수의 종류와 범위가 서로 다릅니다.</p>
+            </section>
+            <div className="rag-compare-grid">
+                {comparison.results.map(result => (
+                    <section className="settings-section rag-section rag-compare-column" key={result.mode} aria-label={modes.find(mode => mode.value === result.mode)?.label}>
+                        <div className="settings-section-heading">
+                            <div><h3>{modes.find(mode => mode.value === result.mode)?.label}</h3>
+                                <p>최종 {result.diagnostics.returnedCount}개 · 개별 계산 {decimal(result.diagnostics.searchMillis, 2)} ms</p>
+                            </div>
+                        </div>
+                        {result.diagnostics.embeddingUnavailable && (
+                            <p className="rag-notice">{result.diagnostics.fallback ? "Embedding 장애 · Keyword fallback" : "Embedding 장애 · Vector 결과 없음"}</p>
+                        )}
+                        {result.diagnostics.returnedCount === 0 ? <p className="rag-empty">검색 결과 없음</p> : (
+                            <div className="rag-hit-list">
+                                {result.hits.filter(hit => hit.selected).map(hit => {
+                                    const shared = membership.get(hit.chunkId)?.size ?? 1;
+                                    return (
+                                        <article key={hit.chunkId} className="rag-compare-hit">
+                                            <header className="rag-hit-header">
+                                                <div><span className="rag-hit-number">#{hit.rank}</span><strong className="rag-hit-name">{hit.fileName}</strong>
+                                                    <span className="rag-hit-meta">Chunk {hit.chunkIndex}</span></div>
+                                            </header>
+                                            <span className={`rag-hit-badge ${shared === 3 ? "selected" : ""}`}>{shared === 3 ? "전체 공통" : shared === 2 ? "2개 방식 공통" : "개별 결과"}</span>
+                                            <p className="rag-compare-score">{result.mode === "HYBRID" ? `RRF ${decimal(hit.rrfScore, 6)}` : result.mode === "VECTOR" ? `Vector ${decimal(hit.vectorSimilarity)}` : `Keyword ${decimal(hit.keywordScore)}`}</p>
+                                            {hit.startMillis != null && hit.endMillis != null && <span className="rag-hit-meta">{formatSourceTime(hit.startMillis)} ~ {formatSourceTime(hit.endMillis)}</span>}
+                                            <pre className="rag-original">{hit.content.length > 300 ? hit.content.slice(0, 300) + "…" : hit.content}</pre>
+                                        </article>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </section>
+                ))}
+            </div>
+        </>
+    );
+}
+
 export default function RagSearchInspectorPage() {
     const [rooms, setRooms] = useState<ChatRoomResponse[]>([]);
     const [roomsLoading, setRoomsLoading] = useState(true);
@@ -148,10 +217,10 @@ export default function RagSearchInspectorPage() {
     const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
     const [question, setQuestion] = useState("");
     const [topK, setTopK] = useState("5");
-    const [mode, setMode] = useState<RagSearchMode>("HYBRID");
+    const [mode, setMode] = useState<SearchSelection>("HYBRID");
     const [searchLoading, setSearchLoading] = useState(false);
     const [searchError, setSearchError] = useState("");
-    const [response, setResponse] = useState<RagSearchInspectorResponse | null>(null);
+    const [response, setResponse] = useState<RagSearchInspectorResponse | RagSearchComparisonResponse | null>(null);
     const fileRequest = useRef<AbortController | null>(null);
     const searchRequest = useRef<AbortController | null>(null);
 
@@ -230,7 +299,10 @@ export default function RagSearchInspectorPage() {
         setSearchError("");
         setSearchLoading(true);
         try {
-            const result = await inspectRagSearch({roomId, fileIds: selectedFiles, question: question.trim(), topK: Number(topK), mode}, controller.signal);
+            const request = {roomId, fileIds: selectedFiles, question: question.trim(), topK: Number(topK)};
+            const result = mode === "COMPARE"
+                ? await compareRagSearch(request, controller.signal)
+                : await inspectRagSearch({...request, mode}, controller.signal);
             if (!controller.signal.aborted) {
                 setResponse(result);
             }
@@ -301,7 +373,7 @@ export default function RagSearchInspectorPage() {
                         </label>
                         <div className="rag-mode-grid">
                             <label className="rag-field">검색 방식
-                                <select aria-label="검색 방식" value={mode} onChange={event => { clearResult(); setMode(event.target.value as RagSearchMode); }}>
+                                <select aria-label="검색 방식" value={mode} onChange={event => { clearResult(); setMode(event.target.value as SearchSelection); }}>
                                     {modes.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
                                 </select>
                             </label>
@@ -317,7 +389,7 @@ export default function RagSearchInspectorPage() {
                         {searchError && <p role="alert" className="rag-error">{searchError}</p>}
                     </form>
                 </section>
-                {response && <Results response={response} />}
+                {response && ("results" in response ? <ComparisonResults comparison={response} /> : <Results response={response} />)}
             </div>
         </section>
     );

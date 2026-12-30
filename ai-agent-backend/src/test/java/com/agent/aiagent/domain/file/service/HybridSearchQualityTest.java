@@ -160,6 +160,159 @@ class HybridSearchQualityTest {
         }
     }
 
+    private static final List<Question> NEW_QUESTIONS = List.of(
+            new Question("ERR_CONNECTION 오류", 15, "s1"),
+            new Question("ERR_AUTH", 15, "s5"),
+            new Question("ERR_AUTH_EXPIRED", 4, "s5"),
+            new Question("HTTP 401", 4, "s6"),
+            new Question("HTTP 403", 4, "s7"),
+            new Question("HTTP 499", 4),
+            new Question("Java 21", 5, "r4"),
+            new Question("Java25", 5, "r1"),
+            new Question("Java 23", 5),
+            new Question("Spring Boot 4.1.0", 5, "r5"),
+            new Question("Spring Boot 8.8.8", 5),
+            new Question("Java 21과 Java 25 비교", 5, "r4", "r1"),
+            new Question("Spring Boot 4.1.0과 4.1.4 차이", 5, "r5", "r2"),
+            new Question("HTTP 401 vs 403", 4, "s6", "s7"),
+            new Question("RTX 5070 Ti", 2, "c7"),
+            new Question("RTX 5070", 2, "c6", "c7"),
+            new Question("RTX 5090", 2),
+            new Question("1,250,001원", 3, "c8"),
+            new Question("1,250,099원", 3),
+            new Question("2025년", 3, "c9"),
+            new Question("2026년", 3, "c10"),
+            new Question("2026/12/31", 3, "c3"),
+            new Question("Nimbus-X3", 2, "c11"),
+            new Question("Nimbus-X9", 2),
+            new Question("getUser", 15, "e6"),
+            new Question("getUserById", 10, "e6"),
+            new Question("get_user_by_id", 15, "e6"),
+            new Question("user-service", 15, "e7"),
+            new Question("src/repository/User", 15, "e7"),
+            new Question("AuthController.java", 10, "e8"),
+            new Question("검색 품질", 15, "n4"),
+            new Question("회의계획", 9, "n3"),
+            new Question("Acme Robotics의 공급계약", 2, "c1"),
+            new Question("Where is the database backup stored?", 6, "e9"),
+            new Question("역에서 작별한다", 11, "v2"),
+            new Question("영상 자막 HELLO_WORLD", 15, "v3"),
+            new Question("2025년 이후 출시", 3, "c9", "c10"),
+            new Question("elephant submarine recipe", 15)
+    );
+
+    @Test
+    void compareAllThreeAlgorithmsOnAnExpandedFixedCorpus() {
+        // Preserve the original 33-query fixture/test above, then evaluate both cohorts on
+        // the same expanded corpus and exactly the same Mock provider for all three algorithms.
+        LocalCorpus corpus = new LocalCorpus();
+        corpus.add("s5", "support", "ERR_AUTH_EXPIRED credential expired.", 4);
+        corpus.add("s6", "support", "HTTP 401 authentication required.", 4);
+        corpus.add("s7", "support", "HTTP 403 forbidden access.", 4);
+        corpus.add("c6", "contracts", "RTX 5070 graphics card base model.", 2);
+        corpus.add("c7", "contracts", "RTX 5070 Ti graphics card upgraded model.", 2);
+        corpus.add("c8", "contracts", "변경 금액 1250001원.", 3);
+        corpus.add("c9", "contracts", "2025년 출시 제품의 안내문.", 3);
+        corpus.add("c10", "contracts", "2026년 출시 제품의 공지사항.", 3);
+        corpus.add("c11", "contracts", "Nimbus-X3 센서 신규 모델.", 2);
+        corpus.add("e6", "engineering", "SOURCE_PATH: src/service/UserService.java\npublic User getUserById(String id) { return repo.find(id); }", 10);
+        corpus.add("e7", "engineering", "SOURCE_PATH: src/repository/UserRepository.java\nclass UserRepository { user_service mapper; }", 10);
+        corpus.add("e8", "engineering", "SOURCE_PATH: src/controller/AuthController.java\nclass AuthController {}", 10);
+        corpus.add("e9", "engineering", "Database snapshots are kept in the archive volume.", 6);
+        corpus.add("n4", "notes", "검색품질 개선을 논의한다.", 9);
+        corpus.addVideo("v3", "HELLO_WORLD 영상 자막 예제", 11, 90000, 92000);
+        List<Question> all = new ArrayList<>(QUESTIONS);
+        all.addAll(NEW_QUESTIONS);
+        ChatFileChunkRepository repo = mock(ChatFileChunkRepository.class);
+        EmbeddingProvider embeddings = mock(EmbeddingProvider.class);
+        EmbeddingJsonConverter converter = new EmbeddingJsonConverter(new ObjectMapper());
+        when(repo.findAllByRoomIdAndFileIdInOrderByFileIdAscChunkIndexAsc("room", FILES)).thenReturn(corpus.chunks);
+        when(embeddings.embed(anyList())).thenAnswer(invocation -> {
+            String text = invocation.<List<String>>getArgument(0).getFirst();
+            int group = all.stream().filter(q -> q.text().equals(text)).findFirst().orElseThrow().vector();
+            if (group < 0) {
+                throw new IllegalStateException("mock embedding unavailable");
+            }
+            return List.of(vector(group));
+        });
+        var old = new LegacyChunkSearchBaseline(repo, embeddings, converter);
+        var pr18 = new Pr18HybridSearchBaseline(repo, embeddings, converter, new RagSearchProperties());
+        var v2 = new EmbeddingFileChunkSearchService(repo, embeddings, converter, new RagSearchProperties());
+        Function<Question, List<RetrievedChunk>> first = q -> {
+            try { return old.search("room", FILES, q.text(), K); }
+            catch (IllegalStateException ignored) { return List.of(); }
+        };
+        List<Function<Question, List<RetrievedChunk>>> algorithms = List.of(first,
+                q -> pr18.search("room", FILES, q.text(), K), q -> v2.search("room", FILES, q.text(), K));
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(LegacyChunkSearchBaseline.class);
+        var level = logger.getLevel();
+        logger.setLevel(ch.qos.logback.classic.Level.OFF);
+        try {
+            assertThat(QUESTIONS).hasSize(33);
+            assertThat(NEW_QUESTIONS).hasSizeGreaterThanOrEqualTo(30);
+            assertThat(ids(algorithms.get(2).apply(QUESTIONS.get(31)))).contains("s1");
+            assertThat(algorithms.get(2).apply(QUESTIONS.get(32))).isEmpty();
+            // Use balanced rotating order for timing, after warming all three paths.
+            for (int warmup = 0; warmup < 2; warmup++) {
+                for (var algorithm : algorithms) {
+                    all.forEach(algorithm::apply);
+                }
+            }
+            List<List<List<Long>>> timings = new ArrayList<>();
+            for (int index = 0; index < all.size(); index++) {
+                timings.add(List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
+            }
+            for (int iteration = 0; iteration < 6; iteration++) {
+                for (int index = 0; index < all.size(); index++) {
+                    for (int offset = 0; offset < 3; offset++) {
+                        int algorithm = (iteration + offset) % 3;
+                        timings.get(index).get(algorithm).add(elapsed(algorithms.get(algorithm), all.get(index)));
+                    }
+                }
+            }
+            List<List<List<String>>> outcomes = all.stream()
+                    .map(q -> algorithms.stream().map(algorithm -> ids(algorithm.apply(q))).toList()).toList();
+            for (int i = 0; i < all.size(); i++) {
+                Question question = all.get(i);
+                List<List<String>> ids = outcomes.get(i);
+                System.out.printf(Locale.ROOT, "V2_CASE cohort=%s %s expected=%s old=%s pr18=%s v2=%s recall=%.3f/%.3f/%.3f mrr=%.3f/%.3f/%.3f%n",
+                        i < QUESTIONS.size() ? "original" : "new", question.text(), question.relevant(),
+                        ids.get(0), ids.get(1), ids.get(2),
+                        recall(question, ids.get(0)), recall(question, ids.get(1)), recall(question, ids.get(2)),
+                        mrr(question, ids.get(0)), mrr(question, ids.get(1)), mrr(question, ids.get(2)));
+            }
+            report("original", all, outcomes, timings, 0, QUESTIONS.size(), corpus.chunks.size());
+            report("new", all, outcomes, timings, QUESTIONS.size(), all.size(), corpus.chunks.size());
+            report("total", all, outcomes, timings, 0, all.size(), corpus.chunks.size());
+        } finally {
+            logger.setLevel(level);
+        }
+    }
+
+    private static void report(String cohort, List<Question> questions, List<List<List<String>>> outcomes,
+                               List<List<List<Long>>> timings, int start, int end, int corpusSize) {
+        long answerable = questions.subList(start, end).stream().filter(q -> !q.relevant().isEmpty()).count();
+        int noAnswer = (end - start) - (int) answerable;
+        for (int algorithm = 0; algorithm < 3; algorithm++) {
+            double recall = 0, mrr = 0;
+            int correct = 0, falsePositive = 0;
+            List<Long> time = new ArrayList<>();
+            for (int index = start; index < end; index++) {
+                Question question = questions.get(index);
+                List<String> result = outcomes.get(index).get(algorithm);
+                recall += recall(question, result);
+                mrr += mrr(question, result);
+                correct += question.relevant().isEmpty() == result.isEmpty() ? 1 : 0;
+                falsePositive += question.relevant().isEmpty() && !result.isEmpty() ? 1 : 0;
+                time.addAll(timings.get(index).get(algorithm));
+            }
+            System.out.printf(Locale.ROOT, "V2_METRICS cohort=%s algorithm=%s questions=%d corpus=%d answerable=%d recall=%.4f mrr=%.4f decision=%.4f falsePositive=%d/%d avgMs=%.4f p95Ms=%.4f%n",
+                    cohort, List.of("legacy", "pr18", "v2").get(algorithm), end - start, corpusSize, answerable,
+                    recall / answerable, mrr / answerable, (double) correct / (end - start), falsePositive, noAnswer,
+                    averageMs(time), percentileMs(time));
+        }
+    }
+
     private static long elapsed(Function<Question, List<RetrievedChunk>> search, Question question) {
         long start = System.nanoTime();
         search.apply(question);

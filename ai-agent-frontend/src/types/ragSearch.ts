@@ -33,6 +33,7 @@ export interface RagSearchParameters {
 }
 
 export interface RagSearchHit {
+    chunkId: string;
     rank: number;
     fileId: string;
     fileName: string;
@@ -55,4 +56,11 @@ export interface RagSearchInspectorResponse {
     diagnostics: RagSearchDiagnostics;
     parameters: RagSearchParameters;
     hits: RagSearchHit[];
+}
+
+export interface RagSearchComparisonResponse {
+    sharedMillis: number;
+    embeddingMillis: number | null;
+    totalMillis: number;
+    results: RagSearchInspectorResponse[];
 }
