@@ -312,6 +312,89 @@ class ChatModelRequestFactoryPresetTest {
         verifyNoInteractions(attachmentFactory, fileRepository);
     }
 
+    @Test
+    void 채팅_선택_ID는_기존_메시지_원문과_독립적인_선택적_JSON_필드다() {
+        JsonMapper mapper = JsonMapper.builder().build();
+        ChatRequest withId = mapper.readValue("""
+                {"roomId":"room","messages":[{"role":"user","content":"쇼츠 만들어줘"}],
+                 "fileIds":["video-id"],"videoStylePresetId":"selected-id"}
+                """, ChatRequest.class);
+        ChatRequest legacy = mapper.readValue("""
+                {"roomId":"room","messages":[{"role":"user","content":"쇼츠 만들어줘"}]}
+                """, ChatRequest.class);
+
+        assertThat(withId.getVideoStylePresetId()).isEqualTo("selected-id");
+        assertThat(withId.getMessages().getFirst().getContent()).isEqualTo("쇼츠 만들어줘");
+        assertThat(withId.getFileIds()).containsExactly("video-id");
+        assertThat(legacy.getVideoStylePresetId()).isNull();
+    }
+
+    @Test
+    void 채팅에서_선택한_프리셋은_쇼츠_생성에만_서버_옵션으로_제공한다() {
+        when(attachmentFactory.create(any())).thenReturn(new ChatAttachmentContext(List.of("video-id"), List.of()));
+        ChatFile video = mock(ChatFile.class);
+        when(video.getExtension()).thenReturn("mp4");
+        when(fileRepository.findByIdAndRoomId("video-id", "room")).thenReturn(Optional.of(video));
+
+        for (String question : List.of(
+                "쇼츠 만들어줘", "이 영상에서 재밌는 장면 3개 뽑아서 쇼츠 만들어줘",
+                "쇼츠 뽑아줘", "요약 영상 말고 쇼츠 만들어줘",
+                "제목 폰트를 Arial Bold로 변경해서 쇼츠 만들어줘"
+        )) {
+            ChatRequest request = selectedRequest(question);
+            ChatModelRequest result = factory.create(request);
+            assertThat(result.tools()).extracting(ChatModelTool::name).containsExactly("video_shorts_generate");
+            assertThat(systemPrompt(result)).contains("채팅 화면에서 선택한 프리셋은 서버가 적용")
+                    .doesNotContain("selected-id");
+            assertThat(request.getMessages().getFirst().getContent()).isEqualTo(question);
+        }
+
+        for (String explicit : List.of(
+                "드라마2 프리셋으로 쇼츠 만들어줘", "기본 설정으로 쇼츠 만들어줘",
+                "쇼츠 3개 기본 설정으로 만들어줘", "이 영상에서 쇼츠 프리셋 없이 만들어줘"
+        )) {
+            ChatRequest request = selectedRequest(explicit);
+            ChatModelRequest result = factory.create(request);
+            assertThat(result.tools()).extracting(ChatModelTool::name).containsExactly("video_shorts_generate");
+            assertThat(systemPrompt(result)).doesNotContain("채팅 화면에서 선택한 프리셋은 서버가 적용");
+            assertThat(VideoPresetIntent.selectedPresetId(request, VideoPresetIntent.analyze(request))).isNull();
+        }
+
+        for (String ordinary : List.of(
+                "안녕하세요", "요약 영상 만들어줘", "드라마 요약 영상 만들어줘",
+                "기존 쇼츠 제목 폰트를 바꿔줘", "쇼츠 말고 요약 영상 만들어줘", "GIF 만들어줘",
+                "쇼츠 제목 만들어줘", "쇼츠 만드는 방법 알려줘"
+        )) {
+            ChatRequest request = selectedRequest(ordinary);
+            ChatModelRequest baseline = factory.create(request(ordinary));
+            ChatModelRequest selected = factory.create(request);
+            assertThat(selected.tools()).extracting(ChatModelTool::name)
+                    .as(ordinary).containsExactlyElementsOf(baseline.tools().stream().map(ChatModelTool::name).toList());
+            assertThat(systemPrompt(selected)).isEqualTo(systemPrompt(baseline));
+            assertThat(VideoPresetIntent.selectedPresetId(request, VideoPresetIntent.analyze(request))).isNull();
+        }
+
+        verifyNoInteractions(presetService);
+    }
+
+    @Test
+    void 선택_ID만_있거나_원본이_없어도_생성_도구를_강제로_실행하지_않는다() {
+        when(attachmentFactory.create(any())).thenReturn(new ChatAttachmentContext(List.of(), List.of()));
+
+        ChatModelRequest ordinary = factory.create(selectedRequest("안녕하세요"));
+        assertThat(ordinary.tools()).extracting(ChatModelTool::name)
+                .containsExactlyElementsOf(factory.create(request("안녕하세요")).tools().stream().map(ChatModelTool::name).toList());
+        assertThat(systemPrompt(ordinary)).doesNotContain("채팅 화면에서 선택한 프리셋은 서버가 적용");
+        assertThat(factory.create(selectedRequest("쇼츠 뽑아줘")).tools()).isEmpty();
+        verifyNoInteractions(presetService);
+    }
+
+    private ChatRequest selectedRequest(String question) {
+        ChatRequest request = request(question);
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        return request;
+    }
+
     private ChatRequest request(String question) {
 
         ChatMessageRequest message = new ChatMessageRequest();

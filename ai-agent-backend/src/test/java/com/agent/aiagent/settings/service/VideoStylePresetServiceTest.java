@@ -92,6 +92,29 @@ class VideoStylePresetServiceTest {
     }
 
     @Test
+    void ID_조회는_이름_변경과_무관하고_삭제된_ID는_실패한다() {
+
+        VideoStylePresetResponse created = service.create(createRequest("Original"));
+        assertThat(service.requireById(created.id())).isEqualTo(created);
+
+        VideoStylePresetResponse renamed = service.rename(
+                created.id(), new VideoStylePresetNameRequest("Renamed")
+        );
+        assertThat(service.requireById(created.id())).isEqualTo(renamed);
+
+        service.delete(created.id());
+        assertThatThrownBy(() -> service.requireById(created.id()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("다시 선택");
+
+        assertThatThrownBy(() -> service.requireById("Renamed"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("다시 선택");
+        assertThatThrownBy(() -> service.requireById(" "))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void 저장된_프리셋이_없으면_실제_빈_목록을_안내한다() {
 
         assertThatThrownBy(() -> service.requireByName("Unknown"))

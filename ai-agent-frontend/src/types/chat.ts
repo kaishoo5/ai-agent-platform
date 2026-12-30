@@ -88,6 +88,7 @@ export interface ChatResponse {
 
 export interface ChatStreamRequest {
     roomId: string;
+    videoStylePresetId?: string;
     messages: Array<{
         role: MessageRole;
         content: string;

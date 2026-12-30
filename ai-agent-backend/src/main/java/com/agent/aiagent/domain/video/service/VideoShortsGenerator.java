@@ -205,6 +205,55 @@ public class VideoShortsGenerator {
             String subtitleFont,
             String presetName
     ) {
+        return generateWithPreset(
+                fileId, targetDurationMillis, count, title,
+                gifFileId, gifWidth, gifPosition, gifStartSeconds, gifEndSeconds,
+                gifLoop, titleFont, subtitleFont, presetName, null
+        );
+    }
+
+    public List<Path> generateByPresetId(
+            String fileId,
+            long targetDurationMillis,
+            int count,
+            String title,
+            String gifFileId,
+            int gifWidth,
+            String gifPosition,
+            double gifStartSeconds,
+            double gifEndSeconds,
+            boolean gifLoop,
+            String titleFont,
+            String subtitleFont,
+            String presetId
+    ) {
+        if (!StringUtils.hasText(presetId)) {
+            throw new IllegalArgumentException("선택한 영상 스타일 프리셋 ID가 없습니다.");
+        }
+
+        return generateWithPreset(
+                fileId, targetDurationMillis, count, title,
+                gifFileId, gifWidth, gifPosition, gifStartSeconds, gifEndSeconds,
+                gifLoop, titleFont, subtitleFont, null, presetId
+        );
+    }
+
+    private List<Path> generateWithPreset(
+            String fileId,
+            long targetDurationMillis,
+            int count,
+            String title,
+            String gifFileId,
+            int gifWidth,
+            String gifPosition,
+            double gifStartSeconds,
+            double gifEndSeconds,
+            boolean gifLoop,
+            String titleFont,
+            String subtitleFont,
+            String presetName,
+            String presetId
+    ) {
         if (!StringUtils.hasText(fileId)) {
             throw new IllegalArgumentException(
                     "fileId가 없습니다."
@@ -248,10 +297,11 @@ public class VideoShortsGenerator {
         final VideoTitleStyle initialTitleStyle;
         final VideoSubtitleStyle initialSubtitleStyle;
 
-        if (presetName != null) {
+        if (presetName != null || presetId != null) {
 
-            VideoStylePresetResponse preset =
-                    videoStylePresetService.requireByName(presetName);
+            VideoStylePresetResponse preset = presetName != null
+                    ? videoStylePresetService.requireByName(presetName)
+                    : videoStylePresetService.requireById(presetId);
 
             List<VideoFont> availableFonts = (
                     !StringUtils.hasText(titleFont)

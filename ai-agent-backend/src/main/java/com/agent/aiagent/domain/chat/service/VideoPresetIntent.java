@@ -65,6 +65,13 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             MARKER + "(?:을|를|은|는)?\\s*(?:없이|미적용(?:으로)?|말고|안\\s*쓰고"
                     + "|사용하지\\s*않고|적용하지\\s*않고|사용하지\\s*말고|적용하지\\s*말고)";
 
+    private static final Pattern EXPLICIT_DEFAULT_STYLE = compile(
+            "(?:기본\\s*(?:설정|스타일|값)|설정된\\s*기본\\s*(?:설정|스타일|값))\\s*(?:으로|로)"
+                    + "(?!\\s*(?:하지|말고|대신|사용하지|적용하지))"
+    );
+
+    private static final Pattern EXPLICIT_NO_PRESET = compile(NO_PRESET);
+
     private static final Pattern DEFAULT_GENERATION = compile(
             "^(?:(?<noPreset>" + NO_PRESET + ")(?:\\s+" + DEFAULT_STYLE + ")?|"
                     + DEFAULT_STYLE + ")\\s+(?<body>.+)$"
@@ -119,6 +126,14 @@ public record VideoPresetIntent(Kind kind, String presetName) {
 
     private static final Pattern SHORTS_TARGET = compile(
             "(?:쇼츠|shorts|short-form)"
+    );
+
+    private static final Pattern SHORTS_OUTPUT = compile(
+            "(?:쇼츠|shorts|short-form)(?!\\s*(?:제목|자막|썸네일|대본|설명|문구|아이디어|방법|목록|프리셋))"
+    );
+
+    private static final Pattern EXISTING_SHORTS = compile(
+            "(?:기존|방금\\s*만든|최근|생성한)\\s*(?:쇼츠|shorts|short-form)"
     );
 
     private static final Pattern OTHER_VIDEO_TARGET = compile(
@@ -279,6 +294,19 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             return intent(Kind.GENERATE_DEFAULT);
         }
 
+        String unquoted = maskQuoted(question);
+        String withoutNoPreset = EXPLICIT_NO_PRESET.matcher(unquoted).replaceAll(" ");
+        boolean explicitDefault = !containsMarker(unquoted)
+                && EXPLICIT_DEFAULT_STYLE.matcher(unquoted).find()
+                && isExplicitNewShorts(unquoted);
+        boolean explicitNoPreset = !withoutNoPreset.equals(unquoted)
+                && !containsMarker(withoutNoPreset)
+                && isExplicitNewShorts(withoutNoPreset);
+
+        if (explicitDefault || explicitNoPreset) {
+            return intent(Kind.GENERATE_DEFAULT);
+        }
+
         Matcher namedRequest = NAMED_GENERATION.matcher(question);
 
         if (!namedRequest.matches()) {
@@ -304,6 +332,36 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         }
 
         return intent(Kind.OTHER);
+    }
+
+    /**
+     * A composer selection is a style option only, never a generation command.
+     * Apply it only to an explicitly requested new shorts output when the
+     * current message has not overridden it with a preset/default request.
+     */
+    public static String selectedPresetId(ChatRequest request, VideoPresetIntent intent) {
+        if (request == null || intent.kind() != Kind.OTHER
+                || request.getVideoStylePresetId() == null
+                || request.getVideoStylePresetId().isBlank()) {
+            return null;
+        }
+
+        OutputSelection output = outputSelection(latestQuestion(request));
+        if (output.ambiguous() || (output.contrasted()
+                && !"video_shorts_generate".equals(output.toolName()))) {
+            return null;
+        }
+
+        String question = output.question();
+        return isExplicitNewShorts(question) ? request.getVideoStylePresetId().strip() : null;
+    }
+
+    private static boolean isExplicitNewShorts(String question) {
+        String body = maskQuoted(question);
+        return SHORTS_OUTPUT.matcher(body).find()
+                && !SUMMARY_TARGET.matcher(body).find()
+                && isGeneration(body)
+                && !EXISTING_SHORTS.matcher(body).find();
     }
 
     private static boolean isGeneration(String body) {

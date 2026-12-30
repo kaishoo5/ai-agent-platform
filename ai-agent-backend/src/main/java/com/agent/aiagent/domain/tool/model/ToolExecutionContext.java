@@ -4,7 +4,8 @@ import java.util.List;
 
 public record ToolExecutionContext(
         String roomId,
-        List<String> fileIds
+        List<String> fileIds,
+        String videoStylePresetId
 ) {
 
     public ToolExecutionContext {
@@ -12,6 +13,10 @@ public record ToolExecutionContext(
                 fileIds == null
                         ? List.of()
                         : List.copyOf(fileIds);
+    }
+
+    public ToolExecutionContext(String roomId, List<String> fileIds) {
+        this(roomId, fileIds, null);
     }
 
     public static ToolExecutionContext empty() {

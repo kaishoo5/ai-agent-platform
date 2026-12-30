@@ -153,6 +153,10 @@ public class ToolCallingExecutor {
                 intent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
                         || intent.kind() == VideoPresetIntent.Kind.LOOKUP_DETAIL;
 
+        String selectedPresetId = VideoPresetIntent.selectedPresetId(request, intent);
+        boolean hasComposerSelection = request.getVideoStylePresetId() != null
+                && !request.getVideoStylePresetId().isBlank();
+
         if (output.ambiguous()) {
             return chatStreamingExecutor.executeCompletedResponse(
                     emitter, request, "생성할 영상 종류가 명확하지 않습니다. 원하는 영상 종류를 확인해 주세요.",
@@ -177,7 +181,7 @@ public class ToolCallingExecutor {
         List<ChatModelTool> originalTools =
                 chatModelRequest.tools();
 
-        if ((namedPresetGeneration || defaultPresetGeneration)
+        if ((namedPresetGeneration || defaultPresetGeneration || selectedPresetId != null)
                 && originalTools.stream().noneMatch(tool ->
                         VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(tool.name()))) {
             return chatStreamingExecutor.executeCompletedResponse(
@@ -311,15 +315,47 @@ public class ToolCallingExecutor {
                 );
             }
 
+            // The composer ID is server-side request metadata. Never allow
+            // a model-proposed value to choose or replace that ID.
+            if (response.toolCalls().stream().anyMatch(call ->
+                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name())
+                            && call.arguments().containsKey("videoStylePresetId"))) {
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request, "영상 프리셋 선택 정보를 확인하지 못했습니다. 다시 요청해 주세요.",
+                        videoResults, safeSources
+                );
+            }
+
             boolean presetCallPresent = response.toolCalls().stream().anyMatch(call ->
                     VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name())
                             && call.arguments().containsKey("presetName")
             );
 
+            boolean selectedPresetCall = selectedPresetId != null && hasSingleShortsCall(response);
+            if (hasComposerSelection && selectedPresetId == null && intent.kind() == VideoPresetIntent.Kind.OTHER
+                    && response.toolCalls().stream().anyMatch(call ->
+                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name()))) {
+                // Selecting a preset does not authorize a shorts generation.
+                // A model call may not turn an unrelated/unclear request into encoding.
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request, "새 쇼츠를 생성하려는 요청인지 확인해 주세요.",
+                        videoResults, safeSources
+                );
+            }
+
+            if (selectedPresetId != null
+                    && response.toolCalls().stream().anyMatch(call -> isVideoGenerationTool(call.name()))
+                    && !selectedPresetCall) {
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request, "선택한 영상 프리셋은 새 쇼츠 생성에만 적용할 수 있습니다. 요청한 작업을 확인해 주세요.",
+                        videoResults, safeSources
+                );
+            }
+
             if ((namedPresetGeneration
                     ? !hasMatchingPresetGenerationCall(request, response, intent)
                     : presetCallPresent)
-                    || (defaultPresetGeneration && hasSingleShortsCall(response)
+                    || ((defaultPresetGeneration || selectedPresetCall) && hasSingleShortsCall(response)
                             && !VideoPresetFontIntent.matches(request, response.toolCalls().getFirst().arguments()))) {
 
                 // 현재 요청에서 확정한 프리셋만 전달할 수 있다. 부분 일치, 이름 누락,
@@ -616,7 +652,8 @@ public class ToolCallingExecutor {
             ToolExecutionContext toolExecutionContext =
                     new ToolExecutionContext(
                             request.getRoomId(),
-                            documentFileIds
+                            documentFileIds,
+                            selectedPresetCall ? selectedPresetId : null
                     );
 
             /*
@@ -980,7 +1017,8 @@ public class ToolCallingExecutor {
                 }
             }
 
-            if ((namedPresetGeneration || defaultPresetGeneration || output.contrasted()) && videoResults.isEmpty()) {
+            if ((namedPresetGeneration || defaultPresetGeneration || output.contrasted() || selectedPresetCall)
+                    && videoResults.isEmpty()) {
                 // 실제 생성 도구가 반환한 파일 메타데이터가 없으면 재인코딩하지 않는다.
                 return chatStreamingExecutor.executeCompletedResponse(
                         emitter, request, "영상 생성 도구 결과에서 생성 파일을 확인하지 못했습니다.",

@@ -64,6 +64,8 @@ public class ChatModelRequestFactory {
     ) {
         VideoPresetIntent presetIntent = VideoPresetIntent.analyze(request, videoStylePresetService::listNames);
 
+        boolean selectedPresetGeneration = VideoPresetIntent.selectedPresetId(request, presetIntent) != null;
+
         boolean presetRequest = presetIntent.kind() != VideoPresetIntent.Kind.OTHER;
         boolean presetGenerationRequest = presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED
                 || presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_DEFAULT;
@@ -80,6 +82,7 @@ public class ChatModelRequestFactory {
         boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(question);
 
         boolean fontListRequest = !presetRequest && !otherVideoRequest && !contrastedOutput
+                && !selectedPresetGeneration
                 && detectVideoFontListRequest(request);
 
         ChatAttachmentContext attachmentContext =
@@ -98,7 +101,7 @@ public class ChatModelRequestFactory {
 
         String videoToolName = presetLookupRequest
                 ? "video_style_preset_lookup"
-                : presetGenerationRequest
+                : presetGenerationRequest || selectedPresetGeneration
                 ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
                         ? "video_shorts_generate" : null)
                 : contrastedOutput
@@ -115,7 +118,7 @@ public class ChatModelRequestFactory {
                         attachmentContext.documentFileIds()
                 );
 
-        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput && !selectedPresetGeneration) {
 
             videoToolName = detectExplicitShortsGenerationTool(
                     request,
@@ -127,11 +130,12 @@ public class ChatModelRequestFactory {
                 && !presetNonExecutionRequest
                 && !presetGenerationRequest
                 && !otherVideoRequest
-                && !contrastedOutput) {
+                && !contrastedOutput
+                && !selectedPresetGeneration) {
             videoToolName = detectVideoEditTool(request);
         }
 
-        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput && !selectedPresetGeneration) {
 
             videoToolName = detectVideoGenerationTool(
                     request,
@@ -144,7 +148,7 @@ public class ChatModelRequestFactory {
         }
 
         final String selectedVideoToolName = videoToolName;
-        boolean missingPresetGenerationSource = (presetGenerationRequest || contrastedOutput)
+        boolean missingPresetGenerationSource = (presetGenerationRequest || contrastedOutput || selectedPresetGeneration)
                 && selectedVideoToolName == null;
 
         boolean textOnlyVideoTool =
@@ -596,6 +600,11 @@ public class ChatModelRequestFactory {
                             "system",
                             "현재 요청은 지정된 프리셋으로 생성하는 요청입니다. 제외한 이름이 아닌 최종 적용 이름을 presetName에 전달하세요."
                     ));
+                } else if (selectedPresetGeneration) {
+                    directedMessages.add(new ChatModelMessage(
+                            "system",
+                            "채팅 화면에서 선택한 프리셋은 서버가 적용합니다. presetName과 videoStylePresetId는 전달하지 마세요. 현재 요청에 명시한 개별 폰트 옵션만 전달하세요."
+                    ));
                 }
             }
             messages = List.copyOf(directedMessages);
@@ -624,7 +633,7 @@ public class ChatModelRequestFactory {
 
             messages = List.copyOf(directedMessages);
 
-        } else if (presetGenerationRequest && videoToolName == null) {
+        } else if ((presetGenerationRequest || selectedPresetGeneration) && videoToolName == null) {
 
             List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
 

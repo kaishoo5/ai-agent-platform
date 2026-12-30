@@ -1,5 +1,6 @@
 package com.agent.aiagent.domain.tool.service;
 
+import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
 import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.video.service.VideoShortsGenerator;
@@ -49,7 +50,89 @@ class VideoShortsGenerateToolTest {
                 .contains("프리셋 검증 오류 시 프리셋을 생략해 다시 호출하지 않습니다.");
 
         assertThat(tool.getSpecification().parameters())
-                .doesNotContainKeys("titleStyle", "subtitleStyle");
+                .doesNotContainKeys("titleStyle", "subtitleStyle", "videoStylePresetId", "presetId");
+    }
+
+    @Test
+    void 신뢰된_컨텍스트_ID와_명시된_폰트만_생성기에_전달한다() {
+        when(generator.generateByPresetId(
+                "video", 45_000L, 1, null, null, 200, null,
+                0L, 45L, true, "Title Font", null, "selected"
+        )).thenReturn(List.of(Path.of("shorts.mp4")));
+
+        ToolResult result = tool.execute(
+                Map.of("fileId", "video", "videoStylePresetId", "injected",
+                        "presetId", "also-injected", "titleFont", "Title Font"),
+                new ToolExecutionContext("room", List.of("video"), "selected")
+        );
+
+        assertThat(result.success()).isTrue();
+        verify(generator).generateByPresetId(
+                "video", 45_000L, 1, null, null, 200, null,
+                0L, 45L, true, "Title Font", null, "selected"
+        );
+        verifyNoMoreInteractions(generator);
+    }
+
+    @Test
+    void 명시된_이름이_선택한_ID보다_우선한다() {
+        when(generator.generate(
+                "video", 45_000L, 1, null, null, 200, null,
+                0L, 45L, true, null, null, "explicit"
+        )).thenReturn(List.of(Path.of("shorts.mp4")));
+
+        ToolResult result = tool.execute(
+                Map.of("fileId", "video", "presetName", "explicit"),
+                new ToolExecutionContext("room", List.of("video"), "selected")
+        );
+
+        assertThat(result.success()).isTrue();
+        verify(generator).generate(
+                "video", 45_000L, 1, null, null, 200, null,
+                0L, 45L, true, null, null, "explicit"
+        );
+        verifyNoMoreInteractions(generator);
+    }
+
+    @Test
+    void 모델_ID만_있으면_기존_기본값을_사용한다() {
+        when(generator.generate(
+                "video", 45_000L, 1, null, null, 200, null,
+                0L, 45L, true, null, null
+        )).thenReturn(List.of(Path.of("shorts.mp4")));
+
+        ToolResult result = tool.execute(
+                Map.of("fileId", "video", "videoStylePresetId", "injected"),
+                new ToolExecutionContext("room", List.of("video"))
+        );
+
+        assertThat(result.success()).isTrue();
+        verify(generator).generate(
+                "video", 45_000L, 1, null, null, 200, null,
+                0L, 45L, true, null, null
+        );
+        verifyNoMoreInteractions(generator);
+    }
+
+    @Test
+    void 삭제된_선택_ID는_기본값으로_재시도하지_않는다() {
+        when(generator.generateByPresetId(
+                "video", 45_000L, 1, null, null, 200, null,
+                0L, 45L, true, null, null, "deleted"
+        )).thenThrow(new IllegalArgumentException("프리셋을 다시 선택해 주세요."));
+
+        ToolResult result = tool.execute(
+                Map.of("fileId", "video"),
+                new ToolExecutionContext("room", List.of("video"), "deleted")
+        );
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.content()).contains("다시 선택");
+        verify(generator).generateByPresetId(
+                "video", 45_000L, 1, null, null, 200, null,
+                0L, 45L, true, null, null, "deleted"
+        );
+        verifyNoMoreInteractions(generator);
     }
 
     @Test
