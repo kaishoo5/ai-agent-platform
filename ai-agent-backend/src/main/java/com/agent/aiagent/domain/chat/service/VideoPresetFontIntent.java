@@ -91,6 +91,14 @@ public final class VideoPresetFontIntent {
             return false;
         }
 
+        VideoPresetIntent.OutputSelection output = VideoPresetIntent.outputSelection(question);
+        if (output.ambiguous()) {
+            return false;
+        }
+        if (output.contrasted()) {
+            question = output.question();
+        }
+
         // A quoted preset name is a label, not a font change request.
         question = QUOTED_PRESET_NAME.matcher(question).replaceAll(" ");
         if (COMBINED_SCOPE.matcher(question).find()) {

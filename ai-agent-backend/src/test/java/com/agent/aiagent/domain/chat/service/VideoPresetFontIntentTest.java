@@ -103,6 +103,15 @@ class VideoPresetFontIntentTest {
         assertThat(VideoPresetFontIntent.matches(request, Map.of("titleFont", "나눔손글씨"))).isFalse();
     }
 
+    @Test
+    void 부정된_영상의_폰트_옵션은_최종_쇼츠로_전달하지_않는다() {
+        ChatRequest request = request(
+                "제목 폰트는 Arial로 변경한 요약 영상 말고 예능 프리셋으로 쇼츠 만들어줘"
+        );
+        assertThat(VideoPresetFontIntent.matches(request, Map.of())).isTrue();
+        assertThat(VideoPresetFontIntent.matches(request, Map.of("titleFont", "Arial"))).isFalse();
+    }
+
     private ChatRequest request(String content) {
         ChatRequest request = mock(ChatRequest.class);
         when(request.getMessages()).thenReturn(List.of(message("user", content)));

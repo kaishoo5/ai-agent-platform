@@ -106,6 +106,63 @@ class VideoPresetIntentTest {
                 .isEqualTo(new VideoPresetIntent(AMBIGUOUS, null));
     }
 
+    @Test
+    void 프리셋_유무와_상관없이_부정된_영상_종류를_제외한다() {
+        for (String question : List.of(
+                "기본 설정으로 쇼츠 만들지 말고 요약 영상 만들어줘",
+                "예능 프리셋으로 쇼츠 말고 요약 영상 만들어줘",
+                "쇼츠 대신 요약 영상 만들어줘",
+                "쇼츠 대신에 요약 영상 만들어줘",
+                "쇼츠 말고 요약 영상 만들어줘",
+                "쇼츠 만들지 말고 요약 영상 만들어줘",
+                "쇼츠 3개 생성하지 말고 요약 영상 만들어줘",
+                "\"쇼츠\" 말고 요약 영상 만들어줘"
+        )) {
+            assertIntent(question, OTHER, null);
+            assertThat(VideoPresetIntent.routingQuestion(question)).isEqualTo("요약 영상 만들어줘");
+            assertThat(VideoPresetIntent.requestsOtherVideo(question)).isTrue();
+            assertThat(VideoPresetIntent.outputSelection(question).toolName())
+                    .isEqualTo("video_summary_generate");
+        }
+
+        assertIntent("요약 영상 말고 쇼츠 만들어줘", OTHER, null);
+        assertThat(VideoPresetIntent.outputSelection("요약 영상 말고 쇼츠 만들어줘").toolName())
+                .isEqualTo("video_shorts_generate");
+        assertThat(VideoPresetIntent.outputSelection("쇼츠 대신 드라마 요약 영상 만들어줘").toolName())
+                .isEqualTo("drama_summary_generate");
+
+        assertIntent("요약 영상 말고 드라마2 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "드라마2");
+        assertIntent("요약 영상 대신 기본 설정으로 쇼츠 만들어줘", GENERATE_DEFAULT, null);
+        assertIntent("드라마 프리셋으로 요약 영상 말고 쇼츠 만들어줘", OTHER, null);
+    }
+
+    @Test
+    void 대체_대상이_불명확하거나_모순되면_영상_생성을_요청하지_않는다() {
+        for (String question : List.of(
+                "쇼츠 만들지 마",
+                "기본 설정으로 쇼츠 만들지 말아줘",
+                "예능 프리셋으로 쇼츠 말고",
+                "쇼츠 말고 만들어줘",
+                "쇼츠 말고 쇼츠 만들어줘",
+                "쇼츠 말고 요약 영상 말고 쇼츠 만들어줘",
+                "요약 영상 대신 쇼츠 또는 요약 영상 만들어줘"
+        )) {
+            assertIntent(question, AMBIGUOUS, null);
+            assertThat(VideoPresetIntent.outputSelection(question).ambiguous()).isTrue();
+        }
+    }
+
+    @Test
+    void 프리셋과_폰트의_부정은_영상_종류_대체로_해석하지_않는다() {
+        assertIntent("쇼츠 프리셋 말고 예능 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "예능");
+        assertIntent("예능 프리셋 적용하고 제목 폰트는 변경하지 말고 쇼츠 만들어줘", GENERATE_NAMED, "예능");
+        assertIntent("\"쇼츠 말고 요약 영상\" 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "쇼츠 말고 요약 영상");
+        assertThat(VideoPresetIntent.outputSelection("예능 프리셋 적용하고 제목 폰트는 변경하지 말고 쇼츠 만들어줘")
+                .contrasted()).isFalse();
+        assertThat(VideoPresetIntent.outputSelection("이 영상 대신 다른 영상을 분석해줘").contrasted())
+                .isFalse();
+    }
+
     private void assertIntent(String question, VideoPresetIntent.Kind kind, String name) {
 
         assertThat(VideoPresetIntent.analyze(question))

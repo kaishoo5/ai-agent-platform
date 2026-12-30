@@ -264,6 +264,47 @@ class ChatModelRequestFactoryPresetTest {
     }
 
     @Test
+    void 부정된_영상_종류가_아닌_최종_종류의_도구만_제공한다() {
+        when(attachmentFactory.create(any())).thenReturn(
+                new ChatAttachmentContext(List.of("video-id"), List.of())
+        );
+        ChatFile video = mock(ChatFile.class);
+        when(video.getExtension()).thenReturn("mp4");
+        when(fileRepository.findByIdAndRoomId("video-id", "room")).thenReturn(Optional.of(video));
+
+        for (String question : List.of(
+                "기본 설정으로 쇼츠 만들지 말고 요약 영상 만들어줘",
+                "예능 프리셋으로 쇼츠 말고 요약 영상 만들어줘",
+                "쇼츠 대신 요약 영상 만들어줘",
+                "쇼츠 만들지 말고 요약 영상 만들어줘"
+        )) {
+            assertThat(factory.create(request(question)).tools()).extracting(ChatModelTool::name)
+                    .as(question).containsExactly("video_summary_generate");
+        }
+
+        for (String question : List.of(
+                "요약 영상 말고 쇼츠 만들어줘",
+                "요약 영상 대신 쇼츠 뽑아줘",
+                "요약 영상 말고 드라마2 프리셋으로 쇼츠 만들어줘"
+        )) {
+            assertThat(factory.create(request(question)).tools()).extracting(ChatModelTool::name)
+                    .as(question).containsExactly("video_shorts_generate");
+        }
+
+        assertThat(factory.create(request("쇼츠 대신 드라마 요약 영상 만들어줘")).tools())
+                .extracting(ChatModelTool::name).containsExactly("drama_summary_generate");
+        assertThat(factory.create(request("쇼츠 말고 만들어줘")).tools()).isEmpty();
+        assertThat(factory.create(request("쇼츠 만들지 마세요")).tools()).isEmpty();
+    }
+
+    @Test
+    void 대체_요청에도_원본_영상이_없으면_생성_도구를_제공하지_않는다() {
+        when(attachmentFactory.create(any())).thenReturn(new ChatAttachmentContext(List.of(), List.of()));
+        assertThat(factory.create(request("요약 영상 말고 쇼츠 만들어줘")).tools()).isEmpty();
+        assertThat(factory.create(request("쇼츠 대신 요약 영상 만들어줘")).tools()).isEmpty();
+    }
+
+    @Test
     void 문맥과_실제_저장된_이름이_충돌하면_도구를_제공하지_않는다() {
         when(presetService.listNames()).thenReturn(List.of("예능", "이 영상에서 예능"));
         assertThat(factory.create(request("이 영상에서 예능 프리셋으로 쇼츠 만들어줘")).tools())

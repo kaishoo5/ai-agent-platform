@@ -2,6 +2,7 @@ package com.agent.aiagent.domain.chat.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
@@ -102,8 +103,18 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             ".*(?:영상|동영상|쇼츠|shorts|short-form|\\bvideo\\b).*"
     );
 
+    // Match only a local output contrast or a negated generation verb.
+    // Preset/font names and unrelated actions are not cancellation clauses.
+    private static final String EXPLICIT_OUTPUT =
+            "(?:쇼츠|shorts|short-form|(?:드라마\\s*)?요약\\s*영상|(?:드라마\\s*)?영상\\s*요약"
+                    + "|드라마\\s*(?:요약|줄거리))";
+
+    private static final Pattern EXPLICIT_OUTPUT_LABEL = compile(EXPLICIT_OUTPUT);
+    private static final Pattern SUMMARY_TARGET = compile("(?:요약|줄거리|summary)");
+
     private static final Pattern CANCELLED_ACTION = compile(
-            "(?:하지|지)\\s*(?:말고|않고)\\s+"
+            "(?<![\\p{L}\\p{N}])(?<target>" + EXPLICIT_OUTPUT + ")(?:을|를|은|는)?\\s*(?:말고|대신(?:에)?)"
+                    + "|(?:만들|생성하|제작하|뽑)지\\s*(?:말고|않고|말아\\s*(?:줘|주세요)?|마(?:세요|라)?)"
     );
 
     private static final Pattern SHORTS_TARGET = compile(
@@ -171,9 +182,17 @@ public record VideoPresetIntent(Kind kind, String presetName) {
     public static VideoPresetIntent analyze(String rawQuestion, Supplier<List<String>> savedNames) {
         String question = normalize(rawQuestion);
 
-        // A rejected action must never be treated as the requested output.
-        // For other video targets, leave selection to their existing routing.
-        if (requestsOtherVideo(question)) {
+        OutputSelection output = outputSelection(question);
+        if (output.contrasted()) {
+            if (output.ambiguous()) {
+                return intent(Kind.AMBIGUOUS);
+            }
+            if (!"video_shorts_generate".equals(output.toolName())) {
+                return intent(Kind.OTHER);
+            }
+            // Names and options in the rejected output clause are not authorization.
+            question = output.question();
+        } else if (requestsOtherVideo(question)) {
             return intent(Kind.OTHER);
         }
 
@@ -310,57 +329,151 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         return new VideoPresetIntent(kind, name);
     }
 
-    /**
-     * Used only for preset/default-style requests. Unrelated requests retain
-     * their original text and routing. The original message still goes to the model.
-     */
-    public static String routingQuestion(String rawQuestion) {
-        String question = normalize(rawQuestion);
-        if (!containsMarker(question)) {
-            return question;
+    public record OutputSelection(boolean contrasted, String question, String toolName) {
+        public boolean ambiguous() {
+            return contrasted && toolName == null;
         }
+    }
 
-        String unquoted = compile(QUOTED).matcher(question).replaceAll(match ->
-                " ".repeat(match.group().length()));
-        Matcher cancellation = CANCELLED_ACTION.matcher(unquoted);
+    private enum OutputKind {
+        SHORTS, SUMMARY, VIDEO
+    }
+
+    /**
+     * Identify explicit rejected output clauses, not the meaning of the whole
+     * natural-language request. Only a single, positive output after the last
+     * cancellation is eligible for encoding.
+     */
+    public static OutputSelection outputSelection(String rawQuestion) {
+        String question = normalize(rawQuestion);
+        Matcher cancellation = CANCELLED_ACTION.matcher(maskQuoted(question));
         int end = 0;
+        EnumSet<OutputKind> excluded = EnumSet.noneOf(OutputKind.class);
+        boolean unclear = false;
+
         while (cancellation.find()) {
+            // Require a boundary after the connector; e.g. don't match
+            // "말고리" or "만들지 마..." inside a longer word.
+            if (cancellation.end() < question.length()
+                    && Character.isLetterOrDigit(question.charAt(cancellation.end()))) {
+                continue;
+            }
+            String target = cancellation.group("target");
+            OutputKind kind;
+            if (target != null) {
+                kind = outputKind(target);
+            } else {
+                String clause = question.substring(end, cancellation.start());
+                String body = maskQuoted(generationBody(clause));
+                kind = outputKind(body);
+                if (kind == null) {
+                    if (SHORTS_TARGET.matcher(body).find() && SUMMARY_TARGET.matcher(body).find()) {
+                        unclear = true;
+                    } else {
+                        continue;
+                    }
+                }
+            }
+
+            if (kind != null) {
+                excluded.add(kind);
+            }
             end = cancellation.end();
         }
-        return end == 0 ? question : normalize(question.substring(end));
+
+        if (end == 0) {
+            return new OutputSelection(false, question, null);
+        }
+
+        String positive = normalize(question.substring(end)).replaceFirst("^[,;.!?\\s]+", "");
+        String body = maskQuoted(generationBody(positive));
+        OutputKind kind = outputKind(body);
+        String tool = null;
+
+        if (!unclear && kind != null && !excluded.contains(kind) && isGeneration(body)) {
+            if (kind == OutputKind.SHORTS) {
+                tool = "video_shorts_generate";
+            } else if (kind == OutputKind.SUMMARY) {
+                tool = body.contains("드라마") ? "drama_summary_generate" : "video_summary_generate";
+            }
+        }
+
+        return new OutputSelection(true, positive, tool);
+    }
+
+    private static OutputKind outputKind(String body) {
+        boolean shorts = SHORTS_TARGET.matcher(body).find();
+        boolean summary = SUMMARY_TARGET.matcher(body).find();
+        if (shorts && summary) {
+            return null;
+        }
+        if (shorts) {
+            return OutputKind.SHORTS;
+        }
+        if (summary && (VIDEO_TARGET.matcher(body).matches() || body.contains("드라마"))) {
+            return OutputKind.SUMMARY;
+        }
+        return !summary && VIDEO_TARGET.matcher(body).matches() ? OutputKind.VIDEO : null;
+    }
+
+    private static String maskQuoted(String question) {
+        return compile(QUOTED).matcher(question).replaceAll(match -> {
+            String text = match.group();
+            String label = text.substring(1, text.length() - 1);
+            // A quoted, exact output label can itself be the rejected target.
+            // Quoted preset names with other words remain opaque.
+            return EXPLICIT_OUTPUT_LABEL.matcher(label).matches()
+                    ? " " + label + " " : " ".repeat(text.length());
+        });
+    }
+
+    public static String routingQuestion(String rawQuestion) {
+        OutputSelection output = outputSelection(rawQuestion);
+        if (output.contrasted()) {
+            return output.question();
+        }
+
+        // Preset replacement is separate from output replacement; retain the
+        // existing negative-preset handling for default/summary requests.
+        Matcher negative = NEGATIVE.matcher(output.question());
+        return negative.matches() ? normalize(negative.group("rest")) : output.question();
     }
 
     public static boolean requestsOtherVideo(String rawQuestion) {
+        OutputSelection output = outputSelection(rawQuestion);
+        if (output.contrasted()) {
+            return output.toolName() != null && !"video_shorts_generate".equals(output.toolName());
+        }
+
         String question = normalize(rawQuestion);
-        String positive = routingQuestion(question);
-        String scoped = VideoPresetReference.withoutSource(positive);
-        Matcher defaults = DEFAULT_GENERATION.matcher(scoped);
-        boolean isDefault = defaults.matches();
+        String scoped = VideoPresetReference.withoutSource(routingQuestion(question));
+        boolean isDefault = DEFAULT_GENERATION.matcher(scoped).matches();
         if (!containsMarker(question) && !isDefault) {
             return false;
         }
 
-        // Output keywords inside a preset label are not output targets.
-        // Reuse the local application boundary, not the name's contents.
-        String body = scoped;
-        if (isDefault) {
-            body = defaults.group("body");
-        } else {
-            Matcher named = NAMED_GENERATION.matcher(scoped);
-            if (!named.matches()) {
-                named = QUOTED_GENERATION.matcher(scoped);
-            }
-            if (!named.matches()) {
-                named = EMBEDDED_MARKER_GENERATION.matcher(scoped);
-            }
-            if (named.matches()) {
-                body = named.group("body");
-            }
-        }
-
+        String body = generationBody(scoped);
         return OTHER_VIDEO_TARGET.matcher(body).find()
                 && !SHORTS_TARGET.matcher(body).find()
                 && isGeneration(body);
+    }
+
+    // Output keywords inside a preset label are not output targets.
+    private static String generationBody(String question) {
+        String scoped = VideoPresetReference.withoutSource(normalize(question));
+        Matcher defaults = DEFAULT_GENERATION.matcher(scoped);
+        if (defaults.matches()) {
+            return defaults.group("body");
+        }
+
+        Matcher named = NAMED_GENERATION.matcher(scoped);
+        if (!named.matches()) {
+            named = QUOTED_GENERATION.matcher(scoped);
+        }
+        if (!named.matches()) {
+            named = EMBEDDED_MARKER_GENERATION.matcher(scoped);
+        }
+        return named.matches() ? named.group("body") : scoped;
     }
 
     private static boolean containsMarker(String value) {

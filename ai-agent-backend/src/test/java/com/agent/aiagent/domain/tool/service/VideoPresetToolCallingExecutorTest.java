@@ -229,6 +229,8 @@ class VideoPresetToolCallingExecutorTest {
 
     private static Stream<Arguments> invalidGenerationCalls() {
         return Stream.of(
+                Arguments.of("요약 영상 말고 드라마2 프리셋으로 쇼츠 만들어줘",
+                        List.of(shorts(Map.of("presetName", "드라마")))),
                 Arguments.of("이 영상에서 재밌는 장면 3개 뽑아서 예능 프리셋으로 쇼츠 만들어줘",
                         List.of(shorts(Map.of("presetName", "이 영상에서 재밌는 장면 3개 뽑아서 예능")))),
                 Arguments.of("이 영상에서 예능 프리셋으로 쇼츠 만들어줘",
@@ -303,6 +305,9 @@ class VideoPresetToolCallingExecutorTest {
 
     private static Stream<Arguments> validGenerationCalls() {
         return Stream.of(
+                Arguments.of("요약 영상 말고 쇼츠 만들어줘", Map.of("fileId", "video")),
+                Arguments.of("요약 영상 말고 드라마2 프리셋으로 쇼츠 만들어줘",
+                        Map.of("fileId", "video", "presetName", "드라마2")),
                 Arguments.of("이 영상에서 재밌는 장면 3개 뽑아서 예능 프리셋으로 쇼츠 만들어줘",
                         Map.of("fileId", "video", "presetName", "예능", "count", 3)),
                 Arguments.of("이 영상에서 예능 프리셋으로 쇼츠 만들어줘",
@@ -503,8 +508,87 @@ class VideoPresetToolCallingExecutorTest {
     private static Stream<String> summaryRequests() {
         return Stream.of(
                 "기본 설정으로 요약 영상 만들어줘",
-                "예능 프리셋으로 쇼츠 만들지 말고 요약 영상 만들어줘"
+                "예능 프리셋으로 쇼츠 만들지 말고 요약 영상 만들어줘",
+                "기본 설정으로 쇼츠 만들지 말고 요약 영상 만들어줘",
+                "예능 프리셋으로 쇼츠 말고 요약 영상 만들어줘",
+                "쇼츠 대신 요약 영상 만들어줘",
+                "쇼츠 만들지 말고 요약 영상 만들어줘"
         );
+    }
+
+    @ParameterizedTest
+    @MethodSource("reverseOutputRequests")
+    void 요약이_부정된_경우_요약_및_혼합_호출을_실행하지_않는다(String question) {
+        userMessage(question);
+        ChatModelToolCall summary = new ChatModelToolCall("video_summary_generate", Map.of("fileId", "video"));
+        when(provider.chatOnce(any()))
+                .thenReturn(new ChatModelResponse("", true, List.of(summary)))
+                .thenReturn(new ChatModelResponse("", true,
+                        List.of(shorts(Map.of("fileId", "video")), summary)));
+
+        for (int index = 0; index < 2; index++) {
+            executor.execute(emitter, request, modelRequest("video_summary_generate", SHORTS_GENERATE),
+                    List.of(), List.of(), null);
+        }
+
+        verify(streaming, times(2)).executeCompletedResponse(
+                same(emitter), same(request), eq("요청한 영상 종류의 생성 도구를 확인하지 못했습니다. 다시 요청해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verify(provider, times(2)).chatOnce(any());
+        verifyNoInteractions(processor);
+    }
+
+    private static Stream<String> reverseOutputRequests() {
+        return Stream.of(
+                "요약 영상 말고 쇼츠 만들어줘",
+                "요약 영상 대신 쇼츠 뽑아줘",
+                "요약 영상 말고 드라마2 프리셋으로 쇼츠 만들어줘"
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("ambiguousOutputRequests")
+    void 부정만_하거나_대체_대상이_불명확하면_모델과_인코딩을_호출하지_않는다(String question) {
+        userMessage(question);
+        executor.execute(emitter, request, modelRequest("video_summary_generate", SHORTS_GENERATE),
+                List.of(), List.of(), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("생성할 영상 종류가 명확하지 않습니다. 원하는 영상 종류를 확인해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verifyNoInteractions(provider, processor);
+    }
+
+    private static Stream<String> ambiguousOutputRequests() {
+        return Stream.of(
+                "쇼츠 만들지 마",
+                "기본 설정으로 쇼츠 만들지 말아줘",
+                "쇼츠 말고 만들어줘",
+                "쇼츠 말고 쇼츠 만들어줘",
+                "요약 영상 말고 쇼츠 말고 요약 영상 만들어줘"
+        );
+    }
+
+    @Test
+    void 요약_대신_명시한_프리셋의_쇼츠만_실행한다() {
+        userMessage("요약 영상 말고 드라마2 프리셋으로 쇼츠 만들어줘");
+        ChatModelToolCall call = shorts(Map.of("fileId", "video", "presetName", "드라마2"));
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, List.of(call)));
+        when(processor.execute(eq(List.of(call)), any(ToolExecutionContext.class)))
+                .thenReturn(List.of(ToolResult.failure("mock shorts result")));
+
+        executor.execute(emitter, request, modelRequest("video_summary_generate", SHORTS_GENERATE),
+                List.of(), List.of(), null);
+
+        verify(processor).execute(eq(List.of(call)), any(ToolExecutionContext.class));
+        verify(provider).chatOnce(any());
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("영상 생성에 실패했습니다. mock shorts result"),
+                eq(List.of()), eq(List.of())
+        );
+        verifyNoMoreInteractions(provider, processor, streaming);
     }
 
     @Test

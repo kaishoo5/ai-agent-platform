@@ -74,11 +74,12 @@ public class ChatModelRequestFactory {
         boolean presetNonExecutionRequest = presetIntent.kind() == VideoPresetIntent.Kind.AMBIGUOUS
                 || presetIntent.kind() == VideoPresetIntent.Kind.MANAGEMENT;
 
-        boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(
-                VideoPresetIntent.latestQuestion(request)
-        );
+        String question = VideoPresetIntent.latestQuestion(request);
+        VideoPresetIntent.OutputSelection output = VideoPresetIntent.outputSelection(question);
+        boolean contrastedOutput = output.contrasted() && !output.ambiguous();
+        boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(question);
 
-        boolean fontListRequest = !presetRequest && !otherVideoRequest
+        boolean fontListRequest = !presetRequest && !otherVideoRequest && !contrastedOutput
                 && detectVideoFontListRequest(request);
 
         ChatAttachmentContext attachmentContext =
@@ -100,6 +101,9 @@ public class ChatModelRequestFactory {
                 : presetGenerationRequest
                 ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
                         ? "video_shorts_generate" : null)
+                : contrastedOutput
+                ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
+                        ? output.toolName() : null)
                 : otherVideoRequest
                 ? detectVideoGenerationTool(request, attachmentContext.documentFileIds())
                 : fontListRequest
@@ -111,7 +115,7 @@ public class ChatModelRequestFactory {
                         attachmentContext.documentFileIds()
                 );
 
-        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput) {
 
             videoToolName = detectExplicitShortsGenerationTool(
                     request,
@@ -122,11 +126,12 @@ public class ChatModelRequestFactory {
         if (videoToolName == null
                 && !presetNonExecutionRequest
                 && !presetGenerationRequest
-                && !otherVideoRequest) {
+                && !otherVideoRequest
+                && !contrastedOutput) {
             videoToolName = detectVideoEditTool(request);
         }
 
-        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput) {
 
             videoToolName = detectVideoGenerationTool(
                     request,
@@ -139,7 +144,7 @@ public class ChatModelRequestFactory {
         }
 
         final String selectedVideoToolName = videoToolName;
-        boolean missingPresetGenerationSource = presetGenerationRequest
+        boolean missingPresetGenerationSource = (presetGenerationRequest || contrastedOutput)
                 && selectedVideoToolName == null;
 
         boolean textOnlyVideoTool =
@@ -230,10 +235,10 @@ public class ChatModelRequestFactory {
 
         if (videoToolName != null) {
             List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
-            if (otherVideoRequest) {
+            if (otherVideoRequest || contrastedOutput) {
                 directedMessages.add(new ChatModelMessage("system", """
                         현재 요청의 최종 영상 종류만 생성하세요.
-                        부정된 쇼츠 생성이나 프리셋 적용은 실행하지 마세요.
+                        부정되거나 대체된 영상 종류 및 그 옵션은 사용하지 마세요.
                         """));
             }
 
