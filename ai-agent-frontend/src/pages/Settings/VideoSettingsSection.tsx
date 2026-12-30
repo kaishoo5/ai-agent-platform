@@ -49,13 +49,23 @@ function VideoSettingsSection({
     const [savedMessage, setSavedMessage] =
         useState<string | null>(null);
 
-    useEffect(() => {
+    const [previousFonts, setPreviousFonts] =
+        useState({
+            titleFont: settings.titleFont,
+            subtitleFont: settings.subtitleFont,
+        });
+
+    if (
+        previousFonts.titleFont !== settings.titleFont
+        || previousFonts.subtitleFont !== settings.subtitleFont
+    ) {
+        setPreviousFonts({
+            titleFont: settings.titleFont,
+            subtitleFont: settings.subtitleFont,
+        });
         setTitleFont(settings.titleFont ?? "");
         setSubtitleFont(settings.subtitleFont ?? "");
-    }, [
-        settings.titleFont,
-        settings.subtitleFont,
-    ]);
+    }
 
     useEffect(() => {
         let isMounted = true;

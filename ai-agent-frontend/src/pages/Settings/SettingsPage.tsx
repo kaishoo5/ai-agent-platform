@@ -154,41 +154,69 @@ function SettingsPage() {
         };
     }, []);
 
+    const fetchMemories = useCallback(
+        (
+            isActive: () => boolean = () => true,
+        ): Promise<void> => {
+            return Promise.all([
+                getAgentMemories(),
+                getAgentMemoryEnabled(),
+            ])
+                .then(([
+                    memoryList,
+                    enabled,
+                ]) => {
+                    if (!isActive()) {
+                        return;
+                    }
+
+                    setMemories(memoryList);
+                    setMemoryEnabled(enabled);
+                })
+                .catch((error) => {
+                    if (!isActive()) {
+                        return;
+                    }
+
+                    console.error(
+                        "Agent Memory 조회 중 오류가 발생했습니다.",
+                        error,
+                    );
+
+                    setMemoryError(
+                        "Agent Memory를 불러오지 못했습니다.",
+                    );
+                })
+                .finally(() => {
+                    if (isActive()) {
+                        setIsMemoryLoading(false);
+                    }
+                });
+        },
+        [],
+    );
+
     const loadMemories = useCallback(
         async (): Promise<void> => {
             setIsMemoryLoading(true);
             setMemoryError(null);
 
-            try {
-                const [
-                    memoryList,
-                    enabled,
-                ] = await Promise.all([
-                    getAgentMemories(),
-                    getAgentMemoryEnabled(),
-                ]);
-
-                setMemories(memoryList);
-                setMemoryEnabled(enabled);
-            } catch (error) {
-                console.error(
-                    "Agent Memory 조회 중 오류가 발생했습니다.",
-                    error,
-                );
-
-                setMemoryError(
-                    "Agent Memory를 불러오지 못했습니다.",
-                );
-            } finally {
-                setIsMemoryLoading(false);
-            }
+            await fetchMemories();
         },
-        [],
+        [fetchMemories],
     );
 
     useEffect(() => {
-        void loadMemories();
-    }, [loadMemories]);
+        let isMounted = true;
+
+        void fetchMemories(
+            () => isMounted,
+        );
+
+        return () => {
+            isMounted = false;
+        };
+    }, [fetchMemories]);
 
     const handleMemoryEnabledChange = async (
         enabled: boolean,
