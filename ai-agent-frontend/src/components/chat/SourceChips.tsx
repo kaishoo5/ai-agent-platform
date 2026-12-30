@@ -1,6 +1,7 @@
 import {useState} from "react";
 import type {ChatSource} from "../../types/chat";
 import SourcePreviewDialog from "./SourcePreviewDialog";
+import WebSourceCards from "./WebSourceCards";
 import {formatSourceTime} from "./sourcePreviewUtils";
 
 interface SourceChipsProps {
@@ -33,50 +34,57 @@ export default function SourceChips({sources, roomId, messageId, sourcesPersiste
         return null;
     }
 
+    // Keep original array indices for the document/vision preview API, even with mixed sources.
+    const fileSources = sources.map((source, index) => ({source, index}))
+        .filter(({source}) => source && source.url == null);
     const currentSource = selected ? sources[selected.index] : undefined;
     const showPreview = selected && sourcesPersisted && currentSource && sourceKey(currentSource) === selected.key;
 
     return (
-        <div className="source-chips">
-            <div className="source-chips-header">
-                Sources · {sources.length}
-            </div>
+        <>
+            {fileSources.length > 0 && <div className="source-chips">
+                <div className="source-chips-header">
+                    Sources · {fileSources.length}
+                </div>
 
-            <div className="source-chips-list">
-                {sources.map((source, index) => {
-                    const label = `${source.fileName} · ${getSourceLocation(source)}`;
-                    const children = <>
-                        <span className="source-chip-type">
-                            {source.extension?.toUpperCase() || "FILE"}
-                        </span>
-                        <span className="source-chip-name">{source.fileName}</span>
-                        <span className="source-chip-location">{getSourceLocation(source)}</span>
-                    </>;
+                <div className="source-chips-list">
+                    {fileSources.map(({source, index}) => {
+                        const label = `${source.fileName} · ${getSourceLocation(source)}`;
+                        const children = <>
+                            <span className="source-chip-type">
+                                {source.extension?.toUpperCase() || "FILE"}
+                            </span>
+                            <span className="source-chip-name">{source.fileName}</span>
+                            <span className="source-chip-location">{getSourceLocation(source)}</span>
+                        </>;
 
-                    // Web/URL-only references remain display-only as before.
-                    if (!isFileSource(source)) {
-                        return <div key={`${index}-${source.fileId}`} className="source-chip" title={label}>{children}</div>;
-                    }
+                        // Preserve display-only legacy entries without a file reference.
+                        if (!isFileSource(source)) {
+                            return <div key={`${index}-${source.fileId}`} className="source-chip" title={label}>{children}</div>;
+                        }
 
-                    return (
-                        <button
-                            key={`${sourceKey(source)}-${index}`}
-                            type="button"
-                            className="source-chip source-chip-button"
-                            disabled={!sourcesPersisted}
-                            title={sourcesPersisted ? label : "답변 저장 후 원문을 확인할 수 있습니다."}
-                            aria-label={`출처 미리보기: ${label}`}
-                            onClick={() => setSelected({index, key: sourceKey(source)})}
-                        >
-                            {children}
-                        </button>
-                    );
-                })}
-            </div>
+                        return (
+                            <button
+                                key={`${sourceKey(source)}-${index}`}
+                                type="button"
+                                className="source-chip source-chip-button"
+                                disabled={!sourcesPersisted}
+                                title={sourcesPersisted ? label : "답변 저장 후 원문을 확인할 수 있습니다."}
+                                aria-label={`출처 미리보기: ${label}`}
+                                onClick={() => setSelected({index, key: sourceKey(source)})}
+                            >
+                                {children}
+                            </button>
+                        );
+                    })}
+                </div>
 
-            {!sourcesPersisted && sources.some(isFileSource) && (
-                <p className="source-preview-pending">답변 저장 후 원문을 확인할 수 있습니다.</p>
-            )}
+                {!sourcesPersisted && fileSources.some(({source}) => isFileSource(source)) && (
+                    <p className="source-preview-pending">답변 저장 후 원문을 확인할 수 있습니다.</p>
+                )}
+
+            </div>}
+            <WebSourceCards key={`${roomId}-${messageId}`} sources={sources} />
 
             {showPreview && (
                 <SourcePreviewDialog
@@ -88,6 +96,6 @@ export default function SourceChips({sources, roomId, messageId, sourcesPersiste
                     onClose={() => setSelected(null)}
                 />
             )}
-        </div>
+        </>
     );
 }
