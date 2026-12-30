@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useState} from "react";
+import {Link} from "react-router-dom";
 
 import {
     deleteAgentMemory,
@@ -555,6 +556,10 @@ function SettingsPage() {
                         : "새로고침"}
                 </button>
             </header>
+
+            <nav className="settings-rag-menu" aria-label="설정 진단 메뉴">
+                <Link to="/settings/rag-search">RAG 검색 테스트 →</Link>
+            </nav>
 
             {errorMessage && !settings && (
                 <div className="settings-error-card">
