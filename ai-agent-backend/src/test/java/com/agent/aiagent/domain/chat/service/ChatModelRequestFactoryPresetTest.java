@@ -41,6 +41,7 @@ class ChatModelRequestFactoryPresetTest {
             mock(ChatMessageContextFactory.class);
     private final ChatFileRepository fileRepository = mock(ChatFileRepository.class);
 
+    private final VideoStylePresetService presetService = mock(VideoStylePresetService.class);
     private ChatModelRequestFactory factory;
 
     @BeforeEach
@@ -63,11 +64,29 @@ class ChatModelRequestFactoryPresetTest {
                 JsonMapper.builder().build()
         );
 
-        var registry = new ToolRegistry(List.of(shortsTool, fontTool, lookup));
+        AgentTool summaryTool = mock(AgentTool.class);
+        when(summaryTool.getName()).thenReturn("video_summary_generate");
+        when(summaryTool.getSpecification()).thenReturn(new ToolSpecification(
+                "video_summary_generate", "summary", Map.of()
+        ));
+
+        AgentTool dramaTool = mock(AgentTool.class);
+        when(dramaTool.getName()).thenReturn("drama_summary_generate");
+        when(dramaTool.getSpecification()).thenReturn(new ToolSpecification(
+                "drama_summary_generate", "drama summary", Map.of()
+        ));
+
+        AgentTool editTool = mock(AgentTool.class);
+        when(editTool.getName()).thenReturn("video_edit");
+        when(editTool.getSpecification()).thenReturn(new ToolSpecification(
+                "video_edit", "edit", Map.of()
+        ));
+
+        var registry = new ToolRegistry(List.of(shortsTool, fontTool, lookup, summaryTool, dramaTool, editTool));
 
         factory = new ChatModelRequestFactory(
                 attachmentFactory, messageFactory, registry,
-                fileRepository, new ChatModelToolMapper()
+                fileRepository, new ChatModelToolMapper(), presetService
         );
 
         when(messageFactory.createContext(
@@ -121,7 +140,10 @@ class ChatModelRequestFactoryPresetTest {
                 "예능 프리셋 적용해서 만들어줘",
                 "이 영상으로 예능 프리셋 적용해서 쇼츠 3개 만들어줘",
                 "예능 프리셋 적용하고 제목 폰트만 변경해서 만들어줘",
-                "예능 프리셋 적용하고 제목 폰트만 나눔손글씨로 변경해서 만들어줘"
+                "예능 프리셋 적용하고 제목 폰트만 나눔손글씨로 변경해서 만들어줘",
+                "이 영상에서 재밌는 장면 3개 뽑아서 예능 프리셋으로 쇼츠 만들어줘",
+                "이 영상에서 예능 프리셋으로 쇼츠 만들어줘",
+                "예능 프리셋으로 쇼츠 뽑아줘"
         )) {
 
             ChatModelRequest result = factory.create(request(question));
@@ -211,6 +233,42 @@ class ChatModelRequestFactoryPresetTest {
                 .contains("video_shorts_generate", "video_font_list", "video_style_preset_lookup");
 
         assertThat(systemPrompt(result)).doesNotContain("현재 요청의 영상 스타일 프리셋 조회");
+    }
+
+    @Test
+    void 추가_리뷰_요약_및_기존_영상_기능은_쇼츠_프리셋_경로로_가지_않는다() {
+        when(attachmentFactory.create(any())).thenReturn(
+                new ChatAttachmentContext(List.of("video-id"), List.of())
+        );
+
+        ChatFile video = mock(ChatFile.class);
+        when(video.getExtension()).thenReturn("mp4");
+        when(fileRepository.findByIdAndRoomId("video-id", "room"))
+                .thenReturn(Optional.of(video));
+
+        for (String question : List.of(
+                "기본 설정으로 요약 영상 만들어줘",
+                "예능 프리셋으로 쇼츠 만들지 말고 요약 영상 만들어줘",
+                "요약 영상 만들어줘"
+        )) {
+            assertThat(factory.create(request(question)).tools()).extracting(ChatModelTool::name)
+                    .as(question).containsExactly("video_summary_generate");
+        }
+
+        assertThat(factory.create(request("드라마 요약 영상 만들어줘")).tools())
+                .extracting(ChatModelTool::name).containsExactly("drama_summary_generate");
+        assertThat(factory.create(request("드라마 프리셋으로 쇼츠 만들지 말고 드라마 요약 영상 만들어줘")).tools())
+                .extracting(ChatModelTool::name).containsExactly("drama_summary_generate");
+        assertThat(factory.create(request("기존 쇼츠 제목 폰트를 바꿔줘")).tools())
+                .extracting(ChatModelTool::name).containsExactly("video_edit");
+    }
+
+    @Test
+    void 문맥과_실제_저장된_이름이_충돌하면_도구를_제공하지_않는다() {
+        when(presetService.listNames()).thenReturn(List.of("예능", "이 영상에서 예능"));
+        assertThat(factory.create(request("이 영상에서 예능 프리셋으로 쇼츠 만들어줘")).tools())
+                .isEmpty();
+        verifyNoInteractions(attachmentFactory, fileRepository);
     }
 
     private ChatRequest request(String question) {

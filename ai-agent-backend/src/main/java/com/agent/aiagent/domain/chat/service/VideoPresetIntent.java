@@ -2,13 +2,15 @@ package com.agent.aiagent.domain.chat.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Parses only the explicit video preset grammar. Unclear names or commands
- * are not inferred from chat history or supplied by the model.
+ * Limits preset tool routing to explicit requests. Natural-language parameters
+ * are proposed by the model; the server checks the referenced name independently.
  */
 public record VideoPresetIntent(Kind kind, String presetName) {
 
@@ -28,33 +30,30 @@ public record VideoPresetIntent(Kind kind, String presetName) {
     private static final String QUOTED = "(?:\"[^\"]+\"|'[^']+'|“[^”]+”|‘[^’]+’)";
     private static final String NAME = "(?:" + QUOTED + "|[^\\r\\n]+?)";
 
-    private static final String PREFIX =
-            "(?:(?:이|첨부한|첨부된|위의)\\s*(?:영상|동영상|파일)(?:을|를|은|는|로|으로)?\\s+)?";
-
     private static final String APPLY =
             "(?:으로|로|(?:을|를)?\\s*적용(?:하고|해서|해|하여|한|해서요)?|(?:을|를)?\\s*사용(?:하고|해서|해|하여|한)?|\\s*기반으로)";
 
     private static final Pattern NAMED_GENERATION = compile(
-            "^" + PREFIX + "(?<name>" + NAME + ")\\s*" + MARKER + "\\s*" + APPLY + "\\s*(?<body>.+)$"
+            "^(?<name>" + NAME + ")\\s*" + MARKER + "\\s*" + APPLY + "\\s*(?<body>.+)$"
     );
 
     private static final Pattern QUOTED_GENERATION = compile(
-            "^" + PREFIX + MARKER + "\\s*(?<name>" + QUOTED + ")\\s*"
+            "^" + MARKER + "\\s*(?<name>" + QUOTED + ")\\s*"
                     + APPLY + "\\s*(?<body>.+)$"
     );
 
     private static final Pattern EMBEDDED_MARKER_GENERATION = compile(
-            "^" + PREFIX + "(?<name>" + QUOTED + ")\\s*"
+            "^(?<name>" + QUOTED + ")\\s*"
                     + APPLY + "\\s*(?<body>.+)$"
     );
 
     private static final Pattern NEGATIVE = compile(
-            "^" + PREFIX + "(?<name>" + NAME + ")\\s*" + MARKER + "(?:을|를|은|는)?\\s*(?:(?:적용|사용)하지\\s*(?:말고|않고)|말고|대신)\\s+(?<rest>.+)$"
+            "^(?<name>" + NAME + ")\\s*" + MARKER + "(?:을|를|은|는)?\\s*(?:(?:적용|사용)하지\\s*(?:말고|않고)|말고|대신)\\s+(?<rest>.+)$"
     );
 
     private static final Pattern GENERATE_END = compile(
             "^.+?(?:만들(?:어\\s*(?:줘|주세요|주라|주십시오)?|자)|생성(?:해\\s*(?:줘|주세요|주라|주십시오)?|하자)"
-                    + "|제작(?:해\\s*(?:줘|주세요|주라|주십시오)?|하자)|(?:create|generate)(?:\\s+it)?)"
+                    + "|뽑(?:아\\s*(?:줘|주세요|주라|주십시오)?|자)|제작(?:해\\s*(?:줘|주세요|주라|주십시오)?|하자)|(?:create|generate)(?:\\s+it)?)"
                     + "\\s*[.!?요]*$"
     );
 
@@ -66,7 +65,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
                     + "|사용하지\\s*않고|적용하지\\s*않고|사용하지\\s*말고|적용하지\\s*말고)";
 
     private static final Pattern DEFAULT_GENERATION = compile(
-            "^" + PREFIX + "(?:(?<noPreset>" + NO_PRESET + ")(?:\\s+" + DEFAULT_STYLE + ")?|"
+            "^(?:(?<noPreset>" + NO_PRESET + ")(?:\\s+" + DEFAULT_STYLE + ")?|"
                     + DEFAULT_STYLE + ")\\s+(?<body>.+)$"
     );
 
@@ -103,6 +102,18 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             ".*(?:영상|동영상|쇼츠|shorts|short-form|\\bvideo\\b).*"
     );
 
+    private static final Pattern CANCELLED_ACTION = compile(
+            "(?:하지|지)\\s*(?:말고|않고)\\s+"
+    );
+
+    private static final Pattern SHORTS_TARGET = compile(
+            "(?:쇼츠|shorts|short-form)"
+    );
+
+    private static final Pattern OTHER_VIDEO_TARGET = compile(
+            "(?:요약|줄거리|summary|\\bgif\\b)"
+    );
+
     private static final Pattern TECHNICAL = compile(
             "^(?:.*\\s)?(?:vite|webpack|babel|eslint|typescript|build|빌드|컴파일|코드|프로젝트|config)"
                     + "(?:\\s|의|에).*" + MARKER + ".*$"
@@ -133,24 +144,38 @@ public record VideoPresetIntent(Kind kind, String presetName) {
     );
 
     public static VideoPresetIntent analyze(ChatRequest request) {
+        return analyze(latestQuestion(request));
+    }
 
+    public static VideoPresetIntent analyze(ChatRequest request, Supplier<List<String>> savedNames) {
+        return analyze(latestQuestion(request), savedNames);
+    }
+
+    public static String latestQuestion(ChatRequest request) {
         if (request == null || request.getMessages() == null) {
-            return intent(Kind.OTHER);
+            return "";
         }
 
-        String question = request.getMessages().stream()
+        return request.getMessages().stream()
                 .filter(message -> message != null
                         && "user".equalsIgnoreCase(message.getRole()))
                 .reduce((first, second) -> second)
                 .map(message -> message.getContent())
                 .orElse("");
-
-        return analyze(question);
     }
 
     public static VideoPresetIntent analyze(String rawQuestion) {
+        return analyze(rawQuestion, List::of);
+    }
 
+    public static VideoPresetIntent analyze(String rawQuestion, Supplier<List<String>> savedNames) {
         String question = normalize(rawQuestion);
+
+        // A rejected action must never be treated as the requested output.
+        // For other video targets, leave selection to their existing routing.
+        if (requestsOtherVideo(question)) {
+            return intent(Kind.OTHER);
+        }
 
         if (question.isEmpty()) {
             return intent(Kind.OTHER);
@@ -165,10 +190,11 @@ public record VideoPresetIntent(Kind kind, String presetName) {
 
         if (negative.matches()) {
             String remainder = normalize(negative.group("rest"));
-            VideoPresetIntent positive = analyzeGeneration(remainder, true);
+            VideoPresetIntent positive = analyzeGeneration(remainder, true, savedNames);
 
             if (positive.kind == Kind.GENERATE_NAMED) {
-                return namesEqual(extractName(negative.group("name")), positive.presetName)
+                String excludedName = VideoPresetReference.resolve(negative.group("name"), savedNames);
+                return excludedName == null || namesEqual(excludedName, positive.presetName)
                         ? intent(Kind.AMBIGUOUS) : positive;
             }
 
@@ -179,7 +205,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             return intent(Kind.AMBIGUOUS);
         }
 
-        VideoPresetIntent generation = analyzeGeneration(question, false);
+        VideoPresetIntent generation = analyzeGeneration(question, false, savedNames);
 
         if (generation.kind != Kind.OTHER) {
             return generation;
@@ -208,7 +234,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         }
 
         if (detail.matches()) {
-            return named(Kind.LOOKUP_DETAIL, detail.group("name"));
+            return named(Kind.LOOKUP_DETAIL, detail.group("name"), savedNames);
         }
 
         if (MANAGEMENT.matcher(question).matches()) {
@@ -222,13 +248,13 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         return intent(Kind.OTHER);
     }
 
-    private static VideoPresetIntent analyzeGeneration(String question, boolean afterNegative) {
+    private static VideoPresetIntent analyzeGeneration(String question, boolean afterNegative, Supplier<List<String>> savedNames) {
 
-        Matcher defaultRequest = DEFAULT_GENERATION.matcher(question);
+        Matcher defaultRequest = DEFAULT_GENERATION.matcher(VideoPresetReference.withoutSource(question));
 
         if (defaultRequest.matches()
                 && (afterNegative || defaultRequest.group("noPreset") != null
-                || VIDEO_TARGET.matcher(question).matches())
+                || SHORTS_TARGET.matcher(defaultRequest.group("body")).find())
                 && isGeneration(defaultRequest.group("body"))
                 && !MULTIPLE_REFERENCES.matcher(defaultRequest.group("body")).matches()) {
             return intent(Kind.GENERATE_DEFAULT);
@@ -237,11 +263,11 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         Matcher namedRequest = NAMED_GENERATION.matcher(question);
 
         if (!namedRequest.matches()) {
-            namedRequest = QUOTED_GENERATION.matcher(question);
+            namedRequest = QUOTED_GENERATION.matcher(VideoPresetReference.withoutSource(question));
         }
 
         if (!namedRequest.matches()) {
-            namedRequest = EMBEDDED_MARKER_GENERATION.matcher(question);
+            namedRequest = EMBEDDED_MARKER_GENERATION.matcher(VideoPresetReference.withoutSource(question));
 
             if (namedRequest.matches() && !containsMarker(namedRequest.group("name"))) {
                 return intent(Kind.OTHER);
@@ -255,7 +281,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
                 return intent(Kind.AMBIGUOUS);
             }
 
-            return named(Kind.GENERATE_NAMED, namedRequest.group("name"));
+            return named(Kind.GENERATE_NAMED, namedRequest.group("name"), savedNames);
         }
 
         return intent(Kind.OTHER);
@@ -270,18 +296,71 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         return GENERATE_END.matcher(" " + text).matches();
     }
 
-    private static VideoPresetIntent named(Kind kind, String rawName) {
+    private static VideoPresetIntent named(Kind kind, String rawName, Supplier<List<String>> savedNames) {
 
-        String name = extractName(rawName);
+        String name = VideoPresetReference.resolve(rawName, savedNames);
 
-        if (name.isEmpty() || name.length() > 100
-                || (!isQuoted(rawName) && (MULTIPLE_REFERENCES.matcher(name).matches()
+        if (name == null || name.isEmpty() || name.length() > 100
+                || (!VideoPresetReference.isQuotedReference(rawName) && (MULTIPLE_REFERENCES.matcher(name).matches()
                 || UNQUOTED_ACTION.matcher(name).matches()
                 || name.matches("이|그|저|해당|아까|방금|저장된|기본")))) {
             return intent(Kind.AMBIGUOUS);
         }
 
         return new VideoPresetIntent(kind, name);
+    }
+
+    /**
+     * Used only for preset/default-style requests. Unrelated requests retain
+     * their original text and routing. The original message still goes to the model.
+     */
+    public static String routingQuestion(String rawQuestion) {
+        String question = normalize(rawQuestion);
+        if (!containsMarker(question)) {
+            return question;
+        }
+
+        String unquoted = compile(QUOTED).matcher(question).replaceAll(match ->
+                " ".repeat(match.group().length()));
+        Matcher cancellation = CANCELLED_ACTION.matcher(unquoted);
+        int end = 0;
+        while (cancellation.find()) {
+            end = cancellation.end();
+        }
+        return end == 0 ? question : normalize(question.substring(end));
+    }
+
+    public static boolean requestsOtherVideo(String rawQuestion) {
+        String question = normalize(rawQuestion);
+        String positive = routingQuestion(question);
+        String scoped = VideoPresetReference.withoutSource(positive);
+        Matcher defaults = DEFAULT_GENERATION.matcher(scoped);
+        boolean isDefault = defaults.matches();
+        if (!containsMarker(question) && !isDefault) {
+            return false;
+        }
+
+        // Output keywords inside a preset label are not output targets.
+        // Reuse the local application boundary, not the name's contents.
+        String body = scoped;
+        if (isDefault) {
+            body = defaults.group("body");
+        } else {
+            Matcher named = NAMED_GENERATION.matcher(scoped);
+            if (!named.matches()) {
+                named = QUOTED_GENERATION.matcher(scoped);
+            }
+            if (!named.matches()) {
+                named = EMBEDDED_MARKER_GENERATION.matcher(scoped);
+            }
+            if (named.matches()) {
+                body = named.group("body");
+            }
+        }
+
+        return OTHER_VIDEO_TARGET.matcher(body).find()
+                && !SHORTS_TARGET.matcher(body).find()
+                && isGeneration(body);
     }
 
     private static boolean containsMarker(String value) {
@@ -292,15 +371,6 @@ public record VideoPresetIntent(Kind kind, String presetName) {
     private static boolean isQuoted(String value) {
 
         return compile("^" + QUOTED + "$").matcher(normalize(value)).matches();
-    }
-
-    private static String extractName(String value) {
-
-        String name = normalize(value);
-
-        return isQuoted(name)
-                ? normalize(name.substring(1, name.length() - 1))
-                : name;
     }
 
     public static boolean namesEqual(String left, String right) {

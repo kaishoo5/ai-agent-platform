@@ -17,6 +17,7 @@ import com.agent.aiagent.provider.chat.ChatModelTool;
 import com.agent.aiagent.provider.chat.ChatModelToolCall;
 import com.agent.aiagent.provider.chat.ChatModelType;
 import com.agent.aiagent.settings.service.ModelSettingsService;
+import com.agent.aiagent.settings.service.VideoStylePresetService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -49,6 +50,7 @@ class VideoPresetToolCallingExecutorTest {
     private final ChatModelProvider provider = mock(ChatModelProvider.class);
     private final ToolCallProcessor processor = mock(ToolCallProcessor.class);
     private final ChatStreamingExecutor streaming = mock(ChatStreamingExecutor.class);
+    private final VideoStylePresetService presetService = mock(VideoStylePresetService.class);
     private final ToolCallingExecutor executor = new ToolCallingExecutor(
             provider,
             processor,
@@ -57,7 +59,8 @@ class VideoPresetToolCallingExecutorTest {
             mock(VideoSummaryFileService.class),
             mock(ModelSettingsService.class),
             mock(VideoEditProjectRepository.class),
-            mock(VideoEditVersionRepository.class)
+            mock(VideoEditVersionRepository.class),
+            presetService
     );
     private final SseEmitter emitter = new SseEmitter();
     private final ChatRequest request = mock(ChatRequest.class);
@@ -226,6 +229,16 @@ class VideoPresetToolCallingExecutorTest {
 
     private static Stream<Arguments> invalidGenerationCalls() {
         return Stream.of(
+                Arguments.of("이 영상에서 재밌는 장면 3개 뽑아서 예능 프리셋으로 쇼츠 만들어줘",
+                        List.of(shorts(Map.of("presetName", "이 영상에서 재밌는 장면 3개 뽑아서 예능")))),
+                Arguments.of("이 영상에서 예능 프리셋으로 쇼츠 만들어줘",
+                        List.of(shorts(Map.of("presetName", "이 영상에서 예능")))),
+                Arguments.of("이 영상에서 재밌는 장면 3개 뽑아서 드라마2 프리셋으로 쇼츠 만들어줘",
+                        List.of(shorts(Map.of("presetName", "드라마")))),
+                Arguments.of("이 영상에서 따뜻한 드라마 프리셋으로 쇼츠 만들어줘",
+                        List.of(shorts(Map.of("presetName", "드라마")))),
+                Arguments.of("예능 프리셋으로 쇼츠 뽑아줘",
+                        List.of(shorts(Map.of()))),
                 Arguments.of("드라마2 프리셋으로 쇼츠 만들어줘",
                         List.of(shorts(Map.of("presetName", "드라마")))),
                 Arguments.of("Drama Night 프리셋으로 쇼츠 만들어줘",
@@ -290,6 +303,12 @@ class VideoPresetToolCallingExecutorTest {
 
     private static Stream<Arguments> validGenerationCalls() {
         return Stream.of(
+                Arguments.of("이 영상에서 재밌는 장면 3개 뽑아서 예능 프리셋으로 쇼츠 만들어줘",
+                        Map.of("fileId", "video", "presetName", "예능", "count", 3)),
+                Arguments.of("이 영상에서 예능 프리셋으로 쇼츠 만들어줘",
+                        Map.of("fileId", "video", "presetName", "예능")),
+                Arguments.of("예능 프리셋으로 쇼츠 뽑아줘",
+                        Map.of("fileId", "video", "presetName", "예능")),
                 Arguments.of("드라마2 프리셋으로 쇼츠 만들어줘",
                         Map.of("fileId", "video", "presetName", "드라마2")),
                 Arguments.of("Drama Night 프리셋으로 쇼츠 만들어줘",
@@ -436,6 +455,72 @@ class VideoPresetToolCallingExecutorTest {
         verify(provider).chatOnce(any());
         verify(processor).execute(eq(List.of(call)), any(ToolExecutionContext.class));
         verifyNoMoreInteractions(provider, processor, streaming);
+    }
+
+    @ParameterizedTest
+    @MethodSource("summaryRequests")
+    void 쇼츠가_아닌_요약_요청에서_모델이_쇼츠를_호출해도_실행하지_않는다(String question) {
+        userMessage(question);
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(shorts(Map.of("fileId", "video")))))
+                .thenReturn(new ChatModelResponse("", true,
+                        List.of(shorts(Map.of("fileId", "video", "presetName", "예능")))));
+
+        for (int index = 0; index < 2; index++) {
+            executor.execute(emitter, request, modelRequest("video_summary_generate", SHORTS_GENERATE),
+                    List.of(), List.of(), null);
+        }
+
+        verify(streaming, times(2)).executeCompletedResponse(
+                same(emitter), same(request), eq("쇼츠가 아닌 영상 생성 요청입니다. 요청한 영상 종류를 확인해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verify(provider, times(2)).chatOnce(any());
+        verifyNoInteractions(processor);
+    }
+
+    @ParameterizedTest
+    @MethodSource("summaryRequests")
+    void 요약_요청은_기존_요약_도구_실행_경로를_유지한다(String question) {
+        userMessage(question);
+        ChatModelToolCall call = new ChatModelToolCall("video_summary_generate", Map.of("fileId", "video"));
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, List.of(call)));
+        when(processor.execute(eq(List.of(call)), any(ToolExecutionContext.class)))
+                .thenReturn(List.of(ToolResult.failure("mock summary result")));
+
+        executor.execute(emitter, request, modelRequest("video_summary_generate", SHORTS_GENERATE),
+                List.of(), List.of(), null);
+
+        verify(processor).execute(eq(List.of(call)), any(ToolExecutionContext.class));
+        verify(provider).chatOnce(any());
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("영상 생성에 실패했습니다. mock summary result"),
+                eq(List.of()), eq(List.of())
+        );
+        verifyNoMoreInteractions(provider, processor, streaming);
+    }
+
+    private static Stream<String> summaryRequests() {
+        return Stream.of(
+                "기본 설정으로 요약 영상 만들어줘",
+                "예능 프리셋으로 쇼츠 만들지 말고 요약 영상 만들어줘"
+        );
+    }
+
+    @Test
+    void 저장된_이름과_문맥이_충돌하면_모델_호출_전_확인을_요청한다() {
+        userMessage("이 영상에서 예능 프리셋으로 쇼츠 만들어줘");
+        when(presetService.listNames()).thenReturn(List.of("예능", "이 영상에서 예능"));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE),
+                List.of(), List.of(), null);
+
+        verify(presetService).listNames();
+        verifyNoInteractions(provider, processor);
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("사용할 프리셋 또는 요청 내용을 명확히 지정해 다시 요청해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
     }
 
     private void userMessage(String question) {

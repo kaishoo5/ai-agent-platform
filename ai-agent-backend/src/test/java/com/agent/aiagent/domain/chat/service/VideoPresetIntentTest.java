@@ -2,6 +2,8 @@ package com.agent.aiagent.domain.chat.service;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static com.agent.aiagent.domain.chat.service.VideoPresetIntent.Kind.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -65,6 +67,43 @@ class VideoPresetIntentTest {
         assertIntent("\"자료\"로 만들어줘", OTHER, null);
         assertIntent("기본 스타일로 쇼츠 만들어줘", GENERATE_DEFAULT, null);
         assertIntent("프리셋 없이 만들어줘", GENERATE_DEFAULT, null);
+    }
+
+    @Test
+    void 추가_리뷰의_다섯_요청에서_문맥과_최종_영상_종류를_구분한다() {
+        assertIntent("이 영상에서 재밌는 장면 3개 뽑아서 예능 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "예능");
+        assertIntent("이 영상에서 예능 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "예능");
+        assertIntent("기본 설정으로 요약 영상 만들어줘", OTHER, null);
+        assertIntent("예능 프리셋으로 쇼츠 만들지 말고 요약 영상 만들어줘", OTHER, null);
+        assertIntent("예능 프리셋으로 쇼츠 뽑아줘", GENERATE_NAMED, "예능");
+
+        assertThat(VideoPresetIntent.routingQuestion("예능 프리셋으로 쇼츠 만들지 말고 요약 영상 만들어줘"))
+                .isEqualTo("요약 영상 만들어줘");
+        assertIntent("이 영상으로 프리셋 없이 쇼츠 만들어줘", GENERATE_DEFAULT, null);
+        assertIntent("요약 프리셋으로 만들어줘", GENERATE_NAMED, "요약");
+        assertIntent("기본 설정으로 영상 만들어줘", OTHER, null);
+        assertIntent("행복해서 예능 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "행복해서 예능");
+    }
+
+    @Test
+    void 저장된_이름과_문맥의_충돌을_확인하고_부분_일치를_허용하지_않는다() {
+        List<String> names = List.of("드라마", "드라마2", "따뜻한 드라마", "예능");
+
+        assertThat(VideoPresetIntent.analyze(
+                "이 영상에서 재밌는 장면 3개 뽑아서 드라마2 프리셋으로 쇼츠 만들어줘", () -> names))
+                .isEqualTo(new VideoPresetIntent(GENERATE_NAMED, "드라마2"));
+        assertThat(VideoPresetIntent.analyze(
+                "이 영상에서 새로운 드라마 프리셋으로 쇼츠 만들어줘", () -> names))
+                .isEqualTo(new VideoPresetIntent(GENERATE_NAMED, "새로운 드라마"));
+
+        assertThat(VideoPresetIntent.analyze(
+                "이 영상에서 예능 프리셋으로 쇼츠 만들어줘",
+                () -> List.of("예능", "이 영상에서 예능")))
+                .isEqualTo(new VideoPresetIntent(AMBIGUOUS, null));
+        assertThat(VideoPresetIntent.analyze(
+                "이 영상에서 재밌는 장면을 뽑아서 예능 프리셋으로 쇼츠 만들어줘",
+                () -> List.of("예능", "재밌는 장면을 뽑아서 예능")))
+                .isEqualTo(new VideoPresetIntent(AMBIGUOUS, null));
     }
 
     private void assertIntent(String question, VideoPresetIntent.Kind kind, String name) {

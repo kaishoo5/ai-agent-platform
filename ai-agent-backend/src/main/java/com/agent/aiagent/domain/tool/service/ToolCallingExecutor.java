@@ -14,6 +14,7 @@ import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.service.VideoSummaryFileService;
 import com.agent.aiagent.provider.chat.*;
 import com.agent.aiagent.settings.service.ModelSettingsService;
+import com.agent.aiagent.settings.service.VideoStylePresetService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -78,6 +79,7 @@ public class ToolCallingExecutor {
     private final ModelSettingsService modelSettingsService;
     private final VideoEditProjectRepository videoEditProjectRepository;
     private final VideoEditVersionRepository videoEditVersionRepository;
+    private final VideoStylePresetService videoStylePresetService;
 
     public SseEmitter execute(
             ChatRequest request,
@@ -139,7 +141,10 @@ public class ToolCallingExecutor {
                         sources
                 );
 
-        VideoPresetIntent intent = VideoPresetIntent.analyze(request);
+        VideoPresetIntent intent = VideoPresetIntent.analyze(request, videoStylePresetService::listNames);
+        boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(
+                VideoPresetIntent.latestQuestion(request)
+        );
         boolean namedPresetGeneration =
                 intent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED;
         boolean defaultPresetGeneration =
@@ -269,6 +274,14 @@ public class ToolCallingExecutor {
                 progressReporter.completed(
                         progressCode,
                         completedMessage
+                );
+            }
+
+            if (otherVideoRequest && response.toolCalls().stream().anyMatch(call ->
+                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name()))) {
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request, "쇼츠가 아닌 영상 생성 요청입니다. 요청한 영상 종류를 확인해 주세요.",
+                        videoResults, safeSources
                 );
             }
 

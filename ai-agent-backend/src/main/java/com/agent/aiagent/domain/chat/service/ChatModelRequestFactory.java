@@ -8,6 +8,7 @@ import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
 import com.agent.aiagent.domain.tool.service.ToolRegistry;
 import com.agent.aiagent.provider.chat.*;
+import com.agent.aiagent.settings.service.VideoStylePresetService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -38,6 +39,7 @@ public class ChatModelRequestFactory {
     private final ToolRegistry toolRegistry;
     private final ChatFileRepository chatFileRepository;
     private final ChatModelToolMapper chatModelToolMapper;
+    private final VideoStylePresetService videoStylePresetService;
 
     public ChatModelRequest create(
             ChatRequest request
@@ -60,7 +62,7 @@ public class ChatModelRequestFactory {
             ChatRequest request,
             AgentProgressReporter progressReporter
     ) {
-        VideoPresetIntent presetIntent = VideoPresetIntent.analyze(request);
+        VideoPresetIntent presetIntent = VideoPresetIntent.analyze(request, videoStylePresetService::listNames);
 
         boolean presetRequest = presetIntent.kind() != VideoPresetIntent.Kind.OTHER;
         boolean presetGenerationRequest = presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED
@@ -72,7 +74,11 @@ public class ChatModelRequestFactory {
         boolean presetNonExecutionRequest = presetIntent.kind() == VideoPresetIntent.Kind.AMBIGUOUS
                 || presetIntent.kind() == VideoPresetIntent.Kind.MANAGEMENT;
 
-        boolean fontListRequest = !presetRequest
+        boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(
+                VideoPresetIntent.latestQuestion(request)
+        );
+
+        boolean fontListRequest = !presetRequest && !otherVideoRequest
                 && detectVideoFontListRequest(request);
 
         ChatAttachmentContext attachmentContext =
@@ -94,6 +100,8 @@ public class ChatModelRequestFactory {
                 : presetGenerationRequest
                 ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
                         ? "video_shorts_generate" : null)
+                : otherVideoRequest
+                ? detectVideoGenerationTool(request, attachmentContext.documentFileIds())
                 : fontListRequest
                 ? "video_font_list"
                 : presetNonExecutionRequest
@@ -103,7 +111,7 @@ public class ChatModelRequestFactory {
                         attachmentContext.documentFileIds()
                 );
 
-        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest) {
 
             videoToolName = detectExplicitShortsGenerationTool(
                     request,
@@ -113,11 +121,12 @@ public class ChatModelRequestFactory {
 
         if (videoToolName == null
                 && !presetNonExecutionRequest
-                && !presetGenerationRequest) {
+                && !presetGenerationRequest
+                && !otherVideoRequest) {
             videoToolName = detectVideoEditTool(request);
         }
 
-        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest) {
 
             videoToolName = detectVideoGenerationTool(
                     request,
@@ -177,6 +186,8 @@ public class ChatModelRequestFactory {
                         .filter(specification ->
                                 !presetNonExecutionRequest && !missingPresetGenerationSource
                         )
+                        .filter(specification -> !otherVideoRequest
+                                || !"video_shorts_generate".equals(specification.name()))
                         .filter(specification ->
                                 (selectedVideoToolName != null
                                         ? selectedVideoToolName.equals(specification.name())
@@ -219,6 +230,13 @@ public class ChatModelRequestFactory {
 
         if (videoToolName != null) {
             List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
+            if (otherVideoRequest) {
+                directedMessages.add(new ChatModelMessage("system", """
+                        현재 요청의 최종 영상 종류만 생성하세요.
+                        부정된 쇼츠 생성이나 프리셋 적용은 실행하지 마세요.
+                        """));
+            }
+
             if ("video_style_preset_lookup".equals(videoToolName)) {
 
                 directedMessages.add(new ChatModelMessage("system", """
@@ -491,7 +509,12 @@ public class ChatModelRequestFactory {
                                 - 프리셋의 폰트 및 스타일은 Backend에서 실제 저장된 값으로 조회합니다.
                                 - 생성 전에 별도의 프리셋 목록 조회나 상세 조회를 호출할 필요는 없습니다.
                                 - 프리셋 이름 또는 스타일 JSON을 추측하거나 만들어내지 마세요.
-                                - 예: "예능 프리셋으로 쇼츠 3개 만들어줘" → presetName="예능", count=3.
+                                - 자연어의 요청 대상, 개수, 장면 선택 조건과 프리셋 이름을 구분하세요.
+                                - presetName에는 실제로 지칭한 이름만 넣고, 원본 영상 설명이나 앞선 요청 절은 넣지 마세요.
+                                - 예: "이 영상에서 재밌는 장면 3개 뽑아서 예능 프리셋으로 쇼츠 만들어줘"
+                                  → presetName="예능", count=3.
+                                - 부정된 작업이나 프리셋, 모호한 요청은 실행하지 말고 필요한 내용을 확인하세요.
+                                - 예: "예능 프리셋으로 쇼츠 만들지 말고 요약 영상 만들어줘"는 쇼츠 생성 요청이 아닙니다.
                                 - 사용자가 명시한 이름 자체에 프리셋이라는 단어가 포함된 경우에만 이를 유지하세요.
                                 - 프리셋을 지정하지 않은 요청 또는 프리셋 없이 생성하라는 요청은 presetName을 반드시 생략하세요.
                                 - 프리셋 사용을 요청했지만 정확한 이름이 없는 경우 이름을 확인하세요.
@@ -975,7 +998,9 @@ public class ChatModelRequestFactory {
             return null;
         }
 
-        String normalized = question.toLowerCase(Locale.ROOT);
+        String normalized = (VideoPresetIntent.requestsOtherVideo(question)
+                ? VideoPresetIntent.routingQuestion(question)
+                : question).toLowerCase(Locale.ROOT);
         boolean creation = normalized.contains("만들") || normalized.contains("생성")
                 || normalized.contains("제작") || normalized.contains("편집")
                 || normalized.contains("create") || normalized.contains("generate");

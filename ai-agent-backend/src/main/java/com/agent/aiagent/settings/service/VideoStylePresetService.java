@@ -37,6 +37,10 @@ public class VideoStylePresetService {
                 .toList();
     }
 
+    public List<String> listNames() {
+        return repository.findAllNames();
+    }
+
     public VideoStylePresetResponse requireByName(String name) {
 
         String normalized = normalizeName(name);
