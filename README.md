@@ -307,8 +307,6 @@ CI는 일회용 MariaDB에 `create-drop`을 사용합니다. **데이터를 보�
 
 ## Roadmap
 
--   [ ] Dify 연동
--   [ ] Agent Tool 확장
 -   [ ] RAG / 파일 검색 고도화
 -   [ ] 대화 검색 강화
 -   [ ] 웹 검색 / Source UX 고도화
