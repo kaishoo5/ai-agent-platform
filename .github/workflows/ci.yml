@@ -85,7 +85,7 @@ jobs:
               uses: actions/setup-java@v5
               with:
                   distribution: temurin
-                  java-version: '21'
+                  java-version: '25'
                   cache: gradle
                   cache-dependency-path: |
                       ai-agent-backend/build.gradle
@@ -104,4 +104,13 @@ jobs:
                   GEMINI_API_KEY: ci-placeholder
                   APP_TAVILY_BASEURL: http://127.0.0.1:9
                   GEMINI_API_BASEURL: http://127.0.0.1:9
-              run: bash ./gradlew --no-daemon build
+              run: |
+                  java -version
+                  bash ./gradlew --version
+                  bash ./gradlew --no-daemon clean build
+                  mapfile -t boot_jars < <(find build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar')
+                  test "${#boot_jars[@]}" -eq 1
+                  test -s "${boot_jars[0]}"
+                  jar tf "${boot_jars[0]}" > /tmp/ai-agent-bootjar-entries.txt
+                  grep -q '^BOOT-INF/classes/' /tmp/ai-agent-bootjar-entries.txt
+                  echo "Boot JAR verified: ${boot_jars[0]}"
