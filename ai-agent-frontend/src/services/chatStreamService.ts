@@ -11,6 +11,7 @@ interface ChatStreamRequest {
     messages: ChatStreamRequestMessage[];
     regenerate: boolean;
     fileIds: string[];
+    videoStylePresetId?: string;
 }
 
 export type AgentStepStatus =
@@ -57,6 +58,7 @@ export async function streamChat(
     signal?: AbortSignal,
     regenerate = false,
     fileIds: string[] = [],
+    videoStylePresetId?: string,
 ): Promise<void> {
     const request: ChatStreamRequest = {
         roomId,
@@ -68,6 +70,7 @@ export async function streamChat(
         })),
         regenerate,
         fileIds,
+        ...(videoStylePresetId ? {videoStylePresetId} : {}),
     };
 
     const response = await fetch(

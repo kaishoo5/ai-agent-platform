@@ -13,6 +13,7 @@ import {streamChat} from "../../services/chatStreamService";
 import {useChatStore} from "../../store/chatStore";
 import type {ChatMessage} from "../../types/chat";
 import ChatVideoPlayer from "./ChatVideoPlayer";
+import ChatVideoPresetSelector from "./ChatVideoPresetSelector";
 
 const MAX_FILE_COUNT = 5;
 
@@ -219,6 +220,17 @@ function ChatInput() {
     const activeRoomId = useChatStore(
         (state) => state.activeRoomId,
     );
+
+    const [selectedVideoStylePresetId, setSelectedVideoStylePresetId] =
+        useState<string | null>(null);
+
+    const [previousPresetRoomId, setPreviousPresetRoomId] =
+        useState(activeRoomId);
+
+    if (previousPresetRoomId !== activeRoomId) {
+        setPreviousPresetRoomId(activeRoomId);
+        setSelectedVideoStylePresetId(null);
+    }
 
     const activeRoom = useChatStore(
         (state) => state.rooms.find(
@@ -852,6 +864,11 @@ function ChatInput() {
             return;
         }
 
+        // 현재 전송의 옵션을 먼저 확보한다. 채팅방 전환이나 파일 분석이
+        // 진행되는 도중 선택값이 바뀌어도 다른 프리셋으로 전송하지 않는다.
+        const requestVideoStylePresetId =
+            selectedVideoStylePresetId ?? undefined;
+
         let targetRoomId =
             activeRoomId;
 
@@ -1021,6 +1038,7 @@ function ChatInput() {
                 abortController.signal,
                 false,
                 fileIds,
+                requestVideoStylePresetId,
             );
 
             await refreshMessages(
@@ -1397,6 +1415,12 @@ function ChatInput() {
                     onChange={handleChange}
                     onKeyDown={handleKeyDown}
                     onPaste={handlePaste}
+                />
+
+                <ChatVideoPresetSelector
+                    selectedId={selectedVideoStylePresetId}
+                    onSelectionChange={setSelectedVideoStylePresetId}
+                    disabled={isGenerating}
                 />
 
                 <div className="chat-composer-actions">

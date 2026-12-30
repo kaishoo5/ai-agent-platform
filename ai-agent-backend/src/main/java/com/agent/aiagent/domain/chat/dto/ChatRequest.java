@@ -22,4 +22,7 @@ public class ChatRequest {
     private boolean regenerate;
 
     private List<String> fileIds = new ArrayList<>();
+
+    // Optional composer selection; not part of the user message or Tool schema.
+    private String videoStylePresetId;
 }

@@ -158,6 +158,94 @@ class VideoShortsPresetTest {
         verifyNoMoreInteractions(presets);
     }
 
+    @Test
+    void 선택한_ID_프리셋은_모든_쇼츠와_버전에_한번_조회한_스타일을_적용한다() throws Exception {
+        VideoFont titleFont = font("title-ps");
+        VideoFont subtitleFont = font("subtitle-ps");
+        when(presets.requireById("preset-id"))
+                .thenReturn(preset("title-ps", "subtitle-ps"));
+        when(fonts.listFonts()).thenReturn(List.of(titleFont, subtitleFont));
+        mockRendering(2, titleFont, subtitleFont);
+
+        assertThat(generateById(2, null, null)).hasSize(2);
+
+        verify(presets).requireById("preset-id");
+        verify(fonts).listFonts();
+        verify(clips, times(2)).generate(
+                eq(videoPath), any(VideoHighlightSegment.class), any(Path.class),
+                eq("source.mp4"), eq("title"), isNull(), eq(titleFont.id()),
+                eq(subtitleFont), eq(titleStyle)
+        );
+        ArgumentCaptor<VideoEditVersion> captor = ArgumentCaptor.forClass(VideoEditVersion.class);
+        verify(versions, times(2)).saveAndFlush(captor.capture());
+        for (VideoEditVersion version : captor.getAllValues()) {
+            assertThat(version.getTitleFont()).isEqualTo(titleFont.postScriptName());
+            assertThat(version.getSubtitleFont()).isEqualTo(subtitleFont.postScriptName());
+            assertThat(objectMapper.readValue(version.getTitleStyle(), VideoTitleStyle.class))
+                    .isEqualTo(titleStyle);
+            assertThat(Files.readString(Path.of(version.getSubtitlePath())))
+                    .contains("&H00332211", "&H80665544", "&HBF998877",
+                            subtitleFont.fullName());
+        }
+        verifyNoMoreInteractions(presets);
+        verifyNoInteractions(settings);
+    }
+
+    @Test
+    void 선택한_ID_프리셋도_명시_폰트_및_빈_시스템_기본_폰트를_유지한다() throws Exception {
+        VideoFont override = font("override-ps");
+        when(presets.requireById("preset-id")).thenReturn(preset("missing", ""));
+        when(fonts.requireFont("override")).thenReturn(override);
+        mockRendering(1, override, null);
+
+        assertThat(generateById(1, "override", null)).hasSize(1);
+
+        verify(fonts).requireFont("override");
+        verify(fonts, never()).listFonts();
+        ArgumentCaptor<VideoEditVersion> captor = ArgumentCaptor.forClass(VideoEditVersion.class);
+        verify(versions).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getTitleFont()).isEqualTo("override-ps");
+        assertThat(captor.getValue().getSubtitleFont()).isNull();
+        verifyNoInteractions(settings);
+        verify(presets).requireById("preset-id");
+        verifyNoMoreInteractions(presets);
+    }
+
+    @Test
+    void 삭제된_ID는_분석_전에_실패한다() {
+        when(presets.requireById("preset-id"))
+                .thenThrow(new IllegalArgumentException("프리셋을 다시 선택해 주세요."));
+
+        assertThatThrownBy(() -> generateById(1, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("다시 선택");
+        verifyNoInteractions(highlights, titles, subtitles, clips, projects, versions, settings);
+        verify(presets).requireById("preset-id");
+        verifyNoMoreInteractions(presets);
+    }
+
+    @Test
+    void 선택한_ID의_누락된_폰트는_분석_전에_실패한다() {
+        when(presets.requireById("preset-id")).thenReturn(preset("missing", ""));
+        when(fonts.listFonts()).thenReturn(List.of(font("missing-similar")));
+
+        assertThatThrownBy(() -> generateById(1, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("제목")
+                .hasMessageContaining("missing");
+        verifyNoInteractions(highlights, titles, subtitles, clips, projects, versions, settings);
+        verify(presets).requireById("preset-id");
+        verifyNoMoreInteractions(presets);
+    }
+
+    private List<Path> generateById(int count, String titleFont, String subtitleFont) {
+        return generator.generateByPresetId(
+                file.getId(), 30_000, count, null, null,
+                200, "TOP_RIGHT", 0, 30, true,
+                titleFont, subtitleFont, "preset-id"
+        );
+    }
+
     private List<Path> generate(int count, String titleFont, String subtitleFont) {
         return generator.generate(
                 file.getId(), 30_000, count, null, null,

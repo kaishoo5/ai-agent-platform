@@ -1,5 +1,6 @@
 package com.agent.aiagent.domain.tool.service;
 
+import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
 import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
@@ -191,6 +192,14 @@ public class VideoShortsGenerateTool implements AgentTool {
     public ToolResult execute(
             Map<String, Object> arguments
     ) {
+        return execute(arguments, ToolExecutionContext.empty());
+    }
+
+    @Override
+    public ToolResult execute(
+            Map<String, Object> arguments,
+            ToolExecutionContext context
+    ) {
         String fileId =
                 getStringArgument(
                         arguments,
@@ -318,37 +327,27 @@ public class VideoShortsGenerateTool implements AgentTool {
                             )
                     );
 
-            List<Path> outputPaths =
-                    presetName == null
-                            ? videoShortsGenerator.generate(
-                                    fileId,
-                                    targetDurationMillis,
-                                    targetCount,
-                                    title,
-                                    gifFileId,
-                                    gifWidth,
-                                    gifPosition,
-                                    gifStartSeconds,
-                                    gifEndSeconds,
-                                    gifLoop,
-                                    titleFont,
-                                    subtitleFont
-                            )
-                            : videoShortsGenerator.generate(
-                                    fileId,
-                                    targetDurationMillis,
-                                    targetCount,
-                                    title,
-                                    gifFileId,
-                                    gifWidth,
-                                    gifPosition,
-                                    gifStartSeconds,
-                                    gifEndSeconds,
-                                    gifLoop,
-                                    titleFont,
-                                    subtitleFont,
-                                    presetName
-                            );
+            List<Path> outputPaths;
+
+            if (presetName != null) {
+                outputPaths = videoShortsGenerator.generate(
+                        fileId, targetDurationMillis, targetCount, title,
+                        gifFileId, gifWidth, gifPosition, gifStartSeconds, gifEndSeconds,
+                        gifLoop, titleFont, subtitleFont, presetName
+                );
+            } else if (context != null && context.videoStylePresetId() != null) {
+                outputPaths = videoShortsGenerator.generateByPresetId(
+                        fileId, targetDurationMillis, targetCount, title,
+                        gifFileId, gifWidth, gifPosition, gifStartSeconds, gifEndSeconds,
+                        gifLoop, titleFont, subtitleFont, context.videoStylePresetId()
+                );
+            } else {
+                outputPaths = videoShortsGenerator.generate(
+                        fileId, targetDurationMillis, targetCount, title,
+                        gifFileId, gifWidth, gifPosition, gifStartSeconds, gifEndSeconds,
+                        gifLoop, titleFont, subtitleFont
+                );
+            }
 
             log.info(
                     "Video Shorts Generate Tool 실행 완료. fileId={}, durationSeconds={}, count={}, outputPaths={}",

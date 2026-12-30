@@ -551,3 +551,88 @@
 }
 
 
+
+
+/* =========================================================
+   VIDEO STYLE PRESET
+   ========================================================= */
+
+.composer-video-preset {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0 14px 8px;
+    min-width: 0;
+}
+
+.composer-video-preset-field {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    flex: 1 1 270px;
+    gap: 8px;
+    min-width: 0;
+    color: var(--theme-text-secondary);
+    font-size: 11px;
+}
+
+.composer-video-preset-field select {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--theme-border);
+    border-radius: 7px;
+    color: var(--theme-text);
+    background: var(--theme-surface-strong);
+    font-size: 11px;
+    text-overflow: ellipsis;
+}
+
+.composer-video-preset-button {
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--theme-border);
+    border-radius: 7px;
+    color: var(--theme-text);
+    background: var(--theme-surface-strong);
+    font-size: 11px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.composer-video-preset-button:hover:not(:disabled) {
+    border-color: #505968;
+    background: var(--theme-surface-hover);
+}
+
+.composer-video-preset-field select:focus-visible,
+.composer-video-preset-button:focus-visible {
+    outline: 2px solid #566171;
+    outline-offset: 1px;
+}
+
+.composer-video-preset-field select:disabled,
+.composer-video-preset-button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.composer-video-preset-status {
+    flex: 1 1 100%;
+    min-width: 0;
+    color: var(--theme-text-secondary);
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.composer-video-preset-status.error {
+    color: #e3949d;
+}
+
+[data-theme="light"] .composer-video-preset-status.error {
+    color: #a52f3d;
+}

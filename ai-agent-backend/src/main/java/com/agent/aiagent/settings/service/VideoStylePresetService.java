@@ -69,6 +69,21 @@ public class VideoStylePresetService {
         );
     }
 
+    public VideoStylePresetResponse requireById(String id) {
+
+        if (id != null && !id.isBlank()) {
+            var match = repository.findById(id);
+
+            if (match.isPresent()) {
+                return toResponse(match.get());
+            }
+        }
+
+        throw new IllegalArgumentException(
+                "선택한 영상 스타일 프리셋을 찾을 수 없습니다. 프리셋 목록에서 다시 선택해 주세요."
+        );
+    }
+
     @Transactional
     public VideoStylePresetResponse create(VideoStylePresetCreateRequest request) {
 

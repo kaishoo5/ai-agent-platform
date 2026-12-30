@@ -1,11 +1,15 @@
 package com.agent.aiagent.domain.chat.service;
 
+import com.agent.aiagent.domain.chat.dto.ChatMessageRequest;
+import com.agent.aiagent.domain.chat.dto.ChatRequest;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static com.agent.aiagent.domain.chat.service.VideoPresetIntent.Kind.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class VideoPresetIntentTest {
 
@@ -161,6 +165,46 @@ class VideoPresetIntentTest {
                 .contrasted()).isFalse();
         assertThat(VideoPresetIntent.outputSelection("이 영상 대신 다른 영상을 분석해줘").contrasted())
                 .isFalse();
+    }
+
+    @Test
+    void 채팅_선택은_쇼츠가_언급된_다른_결과물이_아닌_실제_신규_쇼츠에만_적용한다() {
+        for (String question : List.of(
+                "이 쇼츠를 GIF로 만들어줘",
+                "쇼츠용 썸네일 만들어줘",
+                "쇼츠에 쓸 제목 3개 만들어줘",
+                "쇼츠를 위한 대본 만들어줘",
+                "쇼츠 말고 요약 영상 만들어줘",
+                "기존 쇼츠 제목을 바꿔줘"
+        )) {
+            ChatRequest request = selectedRequest(question);
+            assertThat(VideoPresetIntent.requestsNewShorts(question)).as(question).isFalse();
+            assertThat(VideoPresetIntent.selectedPresetId(request, VideoPresetIntent.analyze(request)))
+                    .as(question).isNull();
+        }
+
+        for (String question : List.of(
+                "이 영상으로 쇼츠 한 개 만들어줄래?",
+                "쇼츠 한 개 만들어 주세요",
+                "쇼츠 3개 뽑아줘",
+                "이 영상에서 GIF 합성해서 쇼츠 만들어줘",
+                "요약 영상 말고 쇼츠 만들어줘"
+        )) {
+            ChatRequest request = selectedRequest(question);
+            assertThat(VideoPresetIntent.requestsNewShorts(question)).as(question).isTrue();
+            assertThat(VideoPresetIntent.selectedPresetId(request, VideoPresetIntent.analyze(request)))
+                    .as(question).isEqualTo("selected-id");
+        }
+    }
+
+    private ChatRequest selectedRequest(String question) {
+        ChatMessageRequest message = new ChatMessageRequest();
+        message.setRole("user");
+        message.setContent(question);
+        ChatRequest request = mock(ChatRequest.class);
+        when(request.getMessages()).thenReturn(List.of(message));
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        return request;
     }
 
     private void assertIntent(String question, VideoPresetIntent.Kind kind, String name) {

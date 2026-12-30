@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
@@ -604,6 +605,177 @@ class VideoPresetToolCallingExecutorTest {
         verify(streaming).executeCompletedResponse(
                 same(emitter), same(request), eq("사용할 프리셋 또는 요청 내용을 명확히 지정해 다시 요청해 주세요."),
                 eq(List.of()), eq(List.of())
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("selectedPresetCalls")
+    void 선택_ID는_검증된_신규_쇼츠_호출에서만_실행_컨텍스트로_전달한다(
+            String question, Map<String, Object> args, String expectedId
+    ) {
+        userMessage(question);
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        when(request.getRoomId()).thenReturn("room");
+        ChatModelToolCall call = shorts(args);
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, List.of(call)));
+        when(processor.execute(eq(List.of(call)), any(ToolExecutionContext.class)))
+                .thenReturn(List.of(ToolResult.failure("mock generation result")));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE), List.of(), List.of("video"), null);
+
+        verify(processor).execute(eq(List.of(call)),
+                eq(new ToolExecutionContext("room", List.of("video"), expectedId)));
+        verify(provider).chatOnce(any());
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("영상 생성에 실패했습니다. mock generation result"),
+                eq(List.of()), eq(List.of())
+        );
+        verifyNoInteractions(presetService);
+        verifyNoMoreInteractions(provider, processor, streaming);
+    }
+
+    private static Stream<Arguments> selectedPresetCalls() {
+        return Stream.of(
+                Arguments.of("쇼츠 만들어줘", Map.of("fileId", "video"), "selected-id"),
+                Arguments.of("이 영상으로 쇼츠 한 개 만들어줄래?",
+                        Map.of("fileId", "video", "count", 1), "selected-id"),
+                Arguments.of("이 영상에서 재밌는 장면 3개 뽑아서 쇼츠 만들어줘",
+                        Map.of("fileId", "video", "count", 3), "selected-id"),
+                Arguments.of("요약 영상 말고 쇼츠 뽑아줘", Map.of("fileId", "video"), "selected-id"),
+                Arguments.of("제목 폰트를 Arial Bold로 변경해서 쇼츠 만들어줘",
+                        Map.of("fileId", "video", "titleFont", "Arial Bold"), "selected-id"),
+                Arguments.of("GIF 합성해서 쇼츠 만들어줘",
+                        Map.of("fileId", "video", "gifFileId", "gif"), "selected-id"),
+                Arguments.of("드라마2 프리셋으로 쇼츠 만들어줘",
+                        Map.of("fileId", "video", "presetName", "드라마2"), null),
+                Arguments.of("기본 설정으로 쇼츠 만들어줘", Map.of("fileId", "video"), null),
+                Arguments.of("쇼츠 3개 기본 설정으로 만들어줘", Map.of("fileId", "video"), null),
+                Arguments.of("이 영상에서 쇼츠 프리셋 없이 만들어줘", Map.of("fileId", "video"), null)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("unrelatedSelectedRequests")
+    void 선택_ID가_있어도_요약과_편집은_기존_컨텍스트를_유지한다(String question, String toolName) {
+        userMessage(question);
+        when(request.getVideoStylePresetId()).thenReturn("deleted-id");
+        when(request.getRoomId()).thenReturn("room");
+        var call = new ChatModelToolCall(toolName, Map.of("fileId", "video"));
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, List.of(call)));
+        when(processor.execute(eq(List.of(call)), any(ToolExecutionContext.class)))
+                .thenReturn(List.of(ToolResult.failure("mock unrelated result")));
+
+        executor.execute(emitter, request, modelRequest(toolName), List.of(), List.of("video"), null);
+
+        verify(processor).execute(eq(List.of(call)), eq(new ToolExecutionContext("room", List.of("video"))));
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(presetService);
+    }
+
+    private static Stream<Arguments> unrelatedSelectedRequests() {
+        return Stream.of(
+                Arguments.of("요약 영상 만들어줘", "video_summary_generate"),
+                Arguments.of("드라마 요약 영상 만들어줘", "drama_summary_generate"),
+                Arguments.of("기존 쇼츠 제목 폰트를 바꿔줘", "video_edit")
+        );
+    }
+
+    @Test
+    void 일반_채팅에서는_선택_ID_조회_또는_생성을_시작하지_않는다() {
+        userMessage("안녕하세요");
+        when(request.getVideoStylePresetId()).thenReturn("deleted-id");
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("안녕하세요", false, List.of()));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE), List.of(), List.of(), null);
+
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
+    }
+
+    @Test
+    void 선택만으로_일반_채팅에_잘못_제안된_쇼츠_호출을_실행하지_않는다() {
+        userMessage("안녕하세요");
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(shorts(Map.of("fileId", "video")))));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE), List.of(), List.of("video"), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("새 쇼츠를 생성하려는 요청인지 확인해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "이 쇼츠를 GIF로 만들어줘",
+            "쇼츠용 썸네일 만들어줘",
+            "쇼츠에 쓸 제목 3개 만들어줘",
+            "쇼츠를 위한 대본 만들어줘"
+    })
+    void 비쇼츠_요청에서_잘못_제안된_생성_도구는_원본_영상이_있어도_실행하지_않는다(String question) {
+        userMessage(question);
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(shorts(Map.of("fileId", "video")))));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE, "video_summary_generate"),
+                List.of(), List.of("video"), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("새 쇼츠를 생성하려는 요청인지 확인해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
+    }
+
+    @Test
+    void 실제_라우팅이_쇼츠가_아니면_선택_ID로_잘못된_쇼츠_호출을_허용하지_않는다() {
+        userMessage("이 영상으로 쇼츠 한 개 만들어줄래?");
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(shorts(Map.of("fileId", "video")))));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE, "video_summary_generate"),
+                List.of(), List.of("video"), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("새 쇼츠를 생성하려는 요청인지 확인해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verifyNoInteractions(processor, presetService);
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidSelectedPresetCalls")
+    void 선택_ID를_모델이_추측하거나_명시_옵션을_누락하면_실행하지_않는다(
+            String question, Map<String, Object> args, String expectedMessage
+    ) {
+        userMessage(question);
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true, List.of(shorts(args))));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE), List.of(), List.of(), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq(expectedMessage), eq(List.of()), eq(List.of())
+        );
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
+    }
+
+    private static Stream<Arguments> invalidSelectedPresetCalls() {
+        return Stream.of(
+                Arguments.of("쇼츠 만들어줘", Map.of("videoStylePresetId", "injected"),
+                        "영상 프리셋 선택 정보를 확인하지 못했습니다. 다시 요청해 주세요."),
+                Arguments.of("쇼츠 만들어줘", Map.of("presetName", "추측한 프리셋"), GENERATION_ERROR),
+                Arguments.of("드라마2 프리셋으로 쇼츠 만들어줘", Map.of("presetName", "드라마"), GENERATION_ERROR),
+                Arguments.of("제목 폰트를 Arial Bold로 변경해서 쇼츠 만들어줘", Map.of(), GENERATION_ERROR),
+                Arguments.of("쇼츠 만들어줘", Map.of("titleFont", "임의 폰트"), GENERATION_ERROR)
         );
     }
 

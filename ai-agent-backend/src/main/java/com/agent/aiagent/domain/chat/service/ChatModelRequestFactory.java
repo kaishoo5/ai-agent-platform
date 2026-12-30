@@ -79,7 +79,10 @@ public class ChatModelRequestFactory {
         boolean contrastedOutput = output.contrasted() && !output.ambiguous();
         boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(question);
 
+        boolean newShortsRequest = !presetRequest && !otherVideoRequest
+                && VideoPresetIntent.requestsNewShorts(question);
         boolean fontListRequest = !presetRequest && !otherVideoRequest && !contrastedOutput
+                && !newShortsRequest
                 && detectVideoFontListRequest(request);
 
         ChatAttachmentContext attachmentContext =
@@ -98,7 +101,7 @@ public class ChatModelRequestFactory {
 
         String videoToolName = presetLookupRequest
                 ? "video_style_preset_lookup"
-                : presetGenerationRequest
+                : presetGenerationRequest || newShortsRequest
                 ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
                         ? "video_shorts_generate" : null)
                 : contrastedOutput
@@ -108,35 +111,24 @@ public class ChatModelRequestFactory {
                 ? detectVideoGenerationTool(request, attachmentContext.documentFileIds())
                 : fontListRequest
                 ? "video_font_list"
-                : presetNonExecutionRequest
-                ? null
-                : detectGifShortsGenerationTool(
-                        request,
-                        attachmentContext.documentFileIds()
-                );
+                : null;
 
-        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput) {
-
-            videoToolName = detectExplicitShortsGenerationTool(
-                    request,
-                    attachmentContext.documentFileIds()
-            );
+        if (videoToolName == null
+                && !presetNonExecutionRequest
+                && !presetGenerationRequest
+                && !otherVideoRequest
+                && !contrastedOutput
+                && !newShortsRequest) {
+            videoToolName = detectVideoEditTool(request);
         }
 
         if (videoToolName == null
                 && !presetNonExecutionRequest
                 && !presetGenerationRequest
                 && !otherVideoRequest
-                && !contrastedOutput) {
-            videoToolName = detectVideoEditTool(request);
-        }
-
-        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput) {
-
-            videoToolName = detectVideoGenerationTool(
-                    request,
-                    attachmentContext.documentFileIds()
-            );
+                && !contrastedOutput
+                && !newShortsRequest) {
+            videoToolName = detectVideoGenerationTool(request, attachmentContext.documentFileIds());
         }
 
         if (presetGenerationRequest && !"video_shorts_generate".equals(videoToolName)) {
@@ -144,7 +136,12 @@ public class ChatModelRequestFactory {
         }
 
         final String selectedVideoToolName = videoToolName;
-        boolean missingPresetGenerationSource = (presetGenerationRequest || contrastedOutput)
+        // The preset only decorates the normal routing result. It cannot force
+        // a shorts route or displace an edit, summary or ordinary chat.
+        boolean selectedPresetGeneration = "video_shorts_generate".equals(selectedVideoToolName)
+                && VideoPresetIntent.selectedPresetId(request, presetIntent) != null;
+
+        boolean missingPresetGenerationSource = (presetGenerationRequest || contrastedOutput || newShortsRequest)
                 && selectedVideoToolName == null;
 
         boolean textOnlyVideoTool =
@@ -596,6 +593,11 @@ public class ChatModelRequestFactory {
                             "system",
                             "현재 요청은 지정된 프리셋으로 생성하는 요청입니다. 제외한 이름이 아닌 최종 적용 이름을 presetName에 전달하세요."
                     ));
+                } else if (selectedPresetGeneration) {
+                    directedMessages.add(new ChatModelMessage(
+                            "system",
+                            "채팅 화면에서 선택한 프리셋은 서버가 적용합니다. presetName과 videoStylePresetId는 전달하지 마세요. 현재 요청에 명시한 개별 폰트 옵션만 전달하세요."
+                    ));
                 }
             }
             messages = List.copyOf(directedMessages);
@@ -624,14 +626,17 @@ public class ChatModelRequestFactory {
 
             messages = List.copyOf(directedMessages);
 
-        } else if (presetGenerationRequest && videoToolName == null) {
+        } else if ((presetGenerationRequest || newShortsRequest) && videoToolName == null) {
 
             List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
 
-            directedMessages.add(new ChatModelMessage("system", """
+            directedMessages.add(new ChatModelMessage("system", presetGenerationRequest ? """
                     새 쇼츠 생성에 저장된 프리셋을 사용할 때 presetName은 사용자가 지정한 원문입니다.
                     원본 영상 파일 ID가 실제로 확인되지 않으면 먼저 원본 영상을 요청하세요.
                     다른 프리셋 또는 기본 스타일로 자동 대체하지 마세요.
+                    """ : """
+                    새 쇼츠 생성에 필요한 원본 영상 파일 ID가 확인되지 않았습니다.
+                    먼저 원본 영상을 요청하고 사용자가 선택한 스타일을 임의로 바꾸지 마세요.
                     """));
 
             messages = List.copyOf(directedMessages);
@@ -649,125 +654,6 @@ public class ChatModelRequestFactory {
                 messageContext.sources(),
                 attachmentContext.documentFileIds()
         );
-    }
-
-    private String detectExplicitShortsGenerationTool(
-            ChatRequest request,
-            List<String> fileIds
-    ) {
-        if (request == null
-                || request.getMessages() == null
-                || fileIds == null
-                || fileIds.isEmpty()) {
-
-            return null;
-        }
-
-        String question = request.getMessages()
-                .stream()
-                .filter(message ->
-                        message != null
-                                && "user".equalsIgnoreCase(
-                                message.getRole()
-                        )
-                )
-                .reduce((first, second) -> second)
-                .map(message -> message.getContent())
-                .orElse("");
-
-        if (question.isBlank()) {
-            return null;
-        }
-
-        String normalized =
-                question.toLowerCase(Locale.ROOT);
-
-        boolean shortsRequest =
-                normalized.contains("쇼츠")
-                        || normalized.contains("shorts")
-                        || normalized.contains("short-form");
-
-        boolean creationRequest =
-                normalized.contains("만들")
-                        || normalized.contains("생성")
-                        || normalized.contains("제작")
-                        || normalized.contains("create")
-                        || normalized.contains("generate");
-
-        boolean existingTarget =
-                normalized.contains("방금 만든")
-                        || normalized.contains("기존 쇼츠")
-                        || normalized.contains("최근 쇼츠")
-                        || normalized.contains("생성한 쇼츠")
-                        || normalized.contains("첫 번째 쇼츠")
-                        || normalized.contains("두 번째 쇼츠")
-                        || normalized.contains("세 번째 쇼츠");
-
-        boolean editRequest =
-                normalized.contains("변경")
-                        || normalized.contains("수정")
-                        || normalized.contains("바꿔")
-                        || normalized.contains("교체")
-                        || normalized.contains("되돌")
-                        || normalized.contains("복원")
-                        || normalized.contains("잘라");
-
-        if (!shortsRequest || !creationRequest) {
-            return null;
-        }
-
-        if (existingTarget && editRequest) {
-            return null;
-        }
-
-        String generationTool =
-                detectVideoGenerationTool(
-                        request,
-                        fileIds
-                );
-
-        return "video_shorts_generate".equals(generationTool)
-                ? generationTool
-                : null;
-    }
-
-    private String detectGifShortsGenerationTool(
-            ChatRequest request,
-            List<String> fileIds
-    ) {
-        if (fileIds == null || fileIds.isEmpty()) {
-            return null;
-        }
-
-        boolean hasGif =
-                fileIds.stream()
-                        .map(fileId ->
-                                chatFileRepository
-                                        .findByIdAndRoomId(
-                                                fileId,
-                                                request.getRoomId()
-                                        )
-                                        .orElse(null)
-                        )
-                        .anyMatch(file ->
-                                file != null
-                                        && "gif".equalsIgnoreCase(
-                                        file.getExtension()
-                                )
-                        );
-
-        if (!hasGif) {
-            return null;
-        }
-
-        String generationTool =
-                detectVideoGenerationTool(request, fileIds);
-
-        if ("video_shorts_generate".equals(generationTool)) {
-            return generationTool;
-        }
-
-        return null;
     }
 
     private String detectVideoEditTool(ChatRequest request) {
@@ -1017,9 +903,6 @@ public class ChatModelRequestFactory {
             return null;
         }
 
-        if (normalized.contains("쇼츠") || normalized.contains("shorts") || normalized.contains("short-form")) {
-            return "video_shorts_generate";
-        }
         if (normalized.contains("드라마") && (normalized.contains("요약") || normalized.contains("줄거리"))) {
             return "drama_summary_generate";
         }

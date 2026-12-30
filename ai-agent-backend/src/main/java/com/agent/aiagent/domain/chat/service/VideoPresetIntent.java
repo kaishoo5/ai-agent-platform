@@ -52,10 +52,14 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             "^(?<name>" + NAME + ")\\s*" + MARKER + "(?:을|를|은|는)?\\s*(?:(?:적용|사용)하지\\s*(?:말고|않고)|말고|대신)\\s+(?<rest>.+)$"
     );
 
+    private static final String GENERATION_REQUEST =
+            "(?:만들(?:어\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|자)"
+                    + "|(?:생성|제작)(?:해\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|하자)"
+                    + "|뽑(?:아\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|자)"
+                    + "|(?:create|generate)(?:\\s+it)?)";
+
     private static final Pattern GENERATE_END = compile(
-            "^.+?(?:만들(?:어\\s*(?:줘|주세요|주라|주십시오)?|자)|생성(?:해\\s*(?:줘|주세요|주라|주십시오)?|하자)"
-                    + "|뽑(?:아\\s*(?:줘|주세요|주라|주십시오)?|자)|제작(?:해\\s*(?:줘|주세요|주라|주십시오)?|하자)|(?:create|generate)(?:\\s+it)?)"
-                    + "\\s*[.!?요]*$"
+            "^.+?" + GENERATION_REQUEST + "\\s*[.!?요]*$"
     );
 
     private static final String DEFAULT_STYLE =
@@ -64,6 +68,13 @@ public record VideoPresetIntent(Kind kind, String presetName) {
     private static final String NO_PRESET =
             MARKER + "(?:을|를|은|는)?\\s*(?:없이|미적용(?:으로)?|말고|안\\s*쓰고"
                     + "|사용하지\\s*않고|적용하지\\s*않고|사용하지\\s*말고|적용하지\\s*말고)";
+
+    private static final Pattern EXPLICIT_DEFAULT_STYLE = compile(
+            "(?:기본\\s*(?:설정|스타일|값)|설정된\\s*기본\\s*(?:설정|스타일|값))\\s*(?:으로|로)"
+                    + "(?!\\s*(?:하지|말고|대신|사용하지|적용하지))"
+    );
+
+    private static final Pattern EXPLICIT_NO_PRESET = compile(NO_PRESET);
 
     private static final Pattern DEFAULT_GENERATION = compile(
             "^(?:(?<noPreset>" + NO_PRESET + ")(?:\\s+" + DEFAULT_STYLE + ")?|"
@@ -119,6 +130,27 @@ public record VideoPresetIntent(Kind kind, String presetName) {
 
     private static final Pattern SHORTS_TARGET = compile(
             "(?:쇼츠|shorts|short-form)"
+    );
+
+    // Evidence of the requested output, not just a mention of the word 쇼츠.
+    // A direct output phrase can include a count or an object/result particle.
+    // Other wording is left to normal Tool Calling; it is not authorization
+    // to encode a new video merely because the composer has a preset selected.
+    private static final String SHORTS_COUNT =
+            "(?:\\d+|한|두|세|네|몇|하나|둘|셋|넷|여러)\\s*(?:개|편)?";
+
+    private static final Pattern SHORTS_OUTPUT = compile(
+            "(?<![\\p{L}\\p{N}])(?:쇼츠(?:\\s*영상)?|shorts|short-form)(?:을|를|로|으로)?\\s*"
+                    + "(?:" + SHORTS_COUNT + "\\s*)?(?:를|을)?\\s*"
+                    + GENERATION_REQUEST + "\\s*[.!?요]*$"
+    );
+
+    private static final Pattern ENGLISH_SHORTS_OUTPUT = compile(
+            "\\b(?:create|generate)\\s+(?:(?:a|an|\\d+)\\s+)?(?:shorts|short-form video)\\s*[.!?]*$"
+    );
+
+    private static final Pattern EXISTING_SHORTS = compile(
+            "(?:기존|방금\\s*만든|최근|생성한)\\s*(?:쇼츠|shorts|short-form)"
     );
 
     private static final Pattern OTHER_VIDEO_TARGET = compile(
@@ -279,6 +311,19 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             return intent(Kind.GENERATE_DEFAULT);
         }
 
+        String unquoted = maskQuoted(question);
+        String withoutNoPreset = EXPLICIT_NO_PRESET.matcher(unquoted).replaceAll(" ");
+        boolean explicitDefault = !containsMarker(unquoted)
+                && EXPLICIT_DEFAULT_STYLE.matcher(unquoted).find()
+                && isExplicitNewShorts(EXPLICIT_DEFAULT_STYLE.matcher(unquoted).replaceAll(" "));
+        boolean explicitNoPreset = !withoutNoPreset.equals(unquoted)
+                && !containsMarker(withoutNoPreset)
+                && isExplicitNewShorts(withoutNoPreset);
+
+        if (explicitDefault || explicitNoPreset) {
+            return intent(Kind.GENERATE_DEFAULT);
+        }
+
         Matcher namedRequest = NAMED_GENERATION.matcher(question);
 
         if (!namedRequest.matches()) {
@@ -304,6 +349,38 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         }
 
         return intent(Kind.OTHER);
+    }
+
+    /**
+     * A composer selection is a style option only, never a generation command.
+     * Apply it only to an explicitly requested new shorts output when the
+     * current message has not overridden it with a preset/default request.
+     */
+    public static String selectedPresetId(ChatRequest request, VideoPresetIntent intent) {
+        if (request == null || intent.kind() != Kind.OTHER
+                || request.getVideoStylePresetId() == null
+                || request.getVideoStylePresetId().isBlank()) {
+            return null;
+        }
+
+        return requestsNewShorts(latestQuestion(request)) ? request.getVideoStylePresetId().strip() : null;
+    }
+
+    /**
+     * Shared eligibility for the normal router and the execution guard.
+     * Selection metadata must never participate in choosing a Tool.
+     */
+    public static boolean requestsNewShorts(String rawQuestion) {
+        OutputSelection output = outputSelection(rawQuestion);
+        return !output.ambiguous()
+                && (!output.contrasted() || "video_shorts_generate".equals(output.toolName()))
+                && isExplicitNewShorts(output.question());
+    }
+
+    private static boolean isExplicitNewShorts(String question) {
+        String body = maskQuoted(question);
+        return !EXISTING_SHORTS.matcher(body).find()
+                && (SHORTS_OUTPUT.matcher(body).find() || ENGLISH_SHORTS_OUTPUT.matcher(body).find());
     }
 
     private static boolean isGeneration(String body) {
