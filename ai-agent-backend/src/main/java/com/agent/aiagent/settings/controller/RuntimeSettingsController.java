@@ -86,5 +86,6 @@ public class RuntimeSettingsController {
                             .<Resource>body(new FileSystemResource(path));
                 })
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
 
 }
