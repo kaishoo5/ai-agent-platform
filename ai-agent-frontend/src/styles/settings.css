@@ -694,6 +694,43 @@
    VIDEO CONFIGURATION
    ========================================================= */
 
+.settings-video-title-style {
+    margin-top: 24px;
+}
+
+.settings-video-title-style .settings-model-field input {
+    min-width: 0;
+    width: 100%;
+    height: 34px;
+    box-sizing: border-box;
+    padding: 0 10px;
+    border: 1px solid #343a45;
+    border-radius: 7px;
+    outline: none;
+    color: #edf0f4;
+    background: #15181e;
+    font-size: 12px;
+}
+
+.settings-video-title-style .settings-model-field input[type="color"] {
+    padding: 3px 6px;
+    cursor: pointer;
+}
+
+.settings-video-title-style .settings-model-field input:focus {
+    border-color: #566171;
+    box-shadow: 0 0 0 2px rgba(86, 97, 113, 0.14);
+}
+
+.settings-video-title-style .settings-model-field input[aria-invalid="true"] {
+    border-color: #bf4d59;
+}
+
+.settings-video-title-style .settings-model-field input:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
 .settings-video-toolbar {
     display: flex;
     align-items: center;

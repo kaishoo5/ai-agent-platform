@@ -1,5 +1,6 @@
 package com.agent.aiagent.settings.service;
 
+import com.agent.aiagent.domain.video.model.VideoTitleStyle;
 import com.agent.aiagent.infra.ollama.OllamaConfig;
 import com.agent.aiagent.settings.dto.ModelSettingsUpdateRequest;
 import com.agent.aiagent.settings.dto.RuntimeSettingsResponse;
@@ -96,7 +97,9 @@ public class RuntimeSettingsService {
                         : installedModels,
                 geminiModels,
                 videoSettingsService.getTitleFont(),
-                videoSettingsService.getSubtitleFont()
+                videoSettingsService.getSubtitleFont(),
+                videoSettingsService.getTitleStyle(),
+                VideoTitleStyle.defaults()
         );
     }
 

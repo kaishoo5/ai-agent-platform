@@ -1,5 +1,7 @@
 package com.agent.aiagent.settings.dto;
 
+import com.agent.aiagent.domain.video.model.VideoTitleStyle;
+
 import java.util.List;
 
 public record RuntimeSettingsResponse(
@@ -12,6 +14,8 @@ public record RuntimeSettingsResponse(
         List<String> installedModels,
         List<String> geminiModels,
         String titleFont,
-        String subtitleFont
+        String subtitleFont,
+        VideoTitleStyle titleStyle,
+        VideoTitleStyle defaultTitleStyle
 ) {
 }

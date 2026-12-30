@@ -767,6 +767,8 @@ function SettingsPage() {
                                         ...previous,
                                         titleFont: response.titleFont,
                                         subtitleFont: response.subtitleFont,
+                                        titleStyle: response.titleStyle,
+                                        defaultTitleStyle: response.defaultTitleStyle,
                                     }
                                     : response,
                             );
