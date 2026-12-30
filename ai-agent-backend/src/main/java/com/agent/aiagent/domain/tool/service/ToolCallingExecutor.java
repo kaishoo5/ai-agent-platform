@@ -480,6 +480,9 @@ public class ToolCallingExecutor {
                     );
                 }
 
+                if (!response.completedNormally()) {
+                    request.suppressAutoTitle();
+                }
                 return chatStreamingExecutor
                         .executeCompletedResponse(
                                 emitter,
@@ -1529,6 +1532,9 @@ public class ToolCallingExecutor {
                         content.length()
                 );
 
+                if (!finalResponse.completedNormally()) {
+                    request.suppressAutoTitle();
+                }
                 return chatStreamingExecutor
                         .executeCompletedResponse(
                                 emitter,
@@ -1574,6 +1580,7 @@ public class ToolCallingExecutor {
                     bestNonBlankContent.length()
             );
 
+            request.suppressAutoTitle();
             return chatStreamingExecutor
                     .executeCompletedResponse(
                             emitter,

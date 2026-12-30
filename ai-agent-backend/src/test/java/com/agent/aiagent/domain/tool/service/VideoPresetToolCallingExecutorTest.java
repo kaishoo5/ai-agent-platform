@@ -930,6 +930,18 @@ class VideoPresetToolCallingExecutorTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void nonStreamingFinalAnswerKeepsOutputButOnlyNormalCompletionAllowsTitle(boolean normal) {
+        userMessage("안녕하세요");
+        String answer = "안녕하세요. 무엇을 도와드릴까요?";
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse(answer, true, List.of(), normal));
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE), List.of(), List.of(), null);
+        verify(streaming).executeCompletedResponse(same(emitter), same(request), eq(answer), eq(List.of()), eq(List.of()));
+        verify(request, times(normal ? 0 : 1)).suppressAutoTitle();
+        verifyNoInteractions(processor, presetService);
+    }
+
     private void userMessage(String question) {
         ChatMessageRequest message = new ChatMessageRequest();
         message.setRole("user");

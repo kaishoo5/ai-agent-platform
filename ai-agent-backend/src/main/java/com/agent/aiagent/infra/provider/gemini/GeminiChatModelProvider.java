@@ -108,10 +108,12 @@ public class GeminiChatModelProvider implements ChatModelProvider {
                 toolCalls.size()
         );
 
+        boolean completedNormally = "STOP".equals(candidate.path("finishReason").asText(""));
         return new ChatModelResponse(
                 answer,
-                request.maxOutputTokens() == null || "STOP".equals(candidate.path("finishReason").asText("")),
-                toolCalls
+                true,
+                toolCalls,
+                completedNormally
         );
     }
 
@@ -131,6 +133,7 @@ public class GeminiChatModelProvider implements ChatModelProvider {
                     .filter(response ->
                             (response.content() != null && !response.content().isEmpty())
                                     || response.hasToolCalls()
+                                    || response.done()
                     );
         });
     }
@@ -169,7 +172,8 @@ public class GeminiChatModelProvider implements ChatModelProvider {
         return new ChatModelResponse(
                 content.toString(),
                 done,
-                toolCalls
+                toolCalls,
+                "STOP".equals(finishReason)
         );
     }
 

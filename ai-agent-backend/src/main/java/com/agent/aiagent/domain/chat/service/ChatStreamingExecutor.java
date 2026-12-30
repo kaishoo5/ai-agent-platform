@@ -79,7 +79,7 @@ public class ChatStreamingExecutor {
 
         AtomicBoolean responseSaved =
                 new AtomicBoolean(false);
-        AtomicBoolean modelDone = new AtomicBoolean(false);
+        AtomicBoolean modelCompletedNormally = new AtomicBoolean(false);
 
         List<ChatSource> safeSources =
                 sources == null
@@ -126,7 +126,11 @@ public class ChatStreamingExecutor {
                             }
 
                             if (response.done()) {
-                                modelDone.set(true);
+                                if (response.completedNormally()) {
+                                    modelCompletedNormally.set(true);
+                                } else {
+                                    request.suppressAutoTitle();
+                                }
                             }
                             if (response.hasToolCalls()) {
                                 request.suppressAutoTitle();
@@ -305,17 +309,21 @@ public class ChatStreamingExecutor {
                                     );
                                 }
 
-                                if (!modelDone.get() || terminated.get()) {
+                                if (!modelCompletedNormally.get() || terminated.get()) {
                                     request.suppressAutoTitle();
                                 }
+                                String answer = assistantContent.toString();
+                                boolean titleEligible = ChatAutoTitleService.eligibleResponse(request, answer);
                                 emitter.send(
                                         SseEmitter.event()
                                                 .name("done")
-                                                .data(ChatAutoTitleService.eligibleResponse(request, assistantContent.toString()) ? "title" : "")
+                                                .data(titleEligible ? "title" : "")
                                 );
 
                                 emitter.complete();
-                                chatAutoTitleService.afterReply(request, assistantContent.toString());
+                                if (titleEligible) {
+                                    chatAutoTitleService.afterReply(request, answer);
+                                }
                             } catch (
                                     AsyncRequestNotUsableException
                                     | IllegalStateException exception
@@ -503,14 +511,17 @@ public class ChatStreamingExecutor {
                 );
             }
 
+            boolean titleEligible = ChatAutoTitleService.eligibleResponse(request, safeContent);
             emitter.send(
                     SseEmitter.event()
                             .name("done")
-                            .data(ChatAutoTitleService.eligibleResponse(request, safeContent) ? "title" : "")
+                            .data(titleEligible ? "title" : "")
             );
 
             emitter.complete();
-            chatAutoTitleService.afterReply(request, safeContent);
+            if (titleEligible) {
+                chatAutoTitleService.afterReply(request, safeContent);
+            }
 
             log.debug(
                     "완료된 AI 응답 SSE 전송 완료. roomId={}, contentLength={}, videoCount={}",
