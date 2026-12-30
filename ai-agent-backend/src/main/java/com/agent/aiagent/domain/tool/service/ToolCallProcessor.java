@@ -14,6 +14,7 @@ import java.util.List;
 public class ToolCallProcessor {
 
     private final ToolExecutor toolExecutor;
+    private final VideoToolArgumentsGuard videoArgumentsGuard;
 
     public List<ToolResult> execute(
             List<ChatModelToolCall> toolCalls
@@ -39,6 +40,14 @@ public class ToolCallProcessor {
                 context == null
                         ? ToolExecutionContext.empty()
                         : context;
+
+        // Reject an invalid video batch before executing any of its Tools.
+        for (ChatModelToolCall call : toolCalls) {
+            String error = videoArgumentsGuard.validate(call, safeContext);
+            if (error != null) {
+                return toolCalls.stream().map(ignored -> ToolResult.failure(error)).toList();
+            }
+        }
 
         return toolCalls.stream()
                 .map(toolCall ->

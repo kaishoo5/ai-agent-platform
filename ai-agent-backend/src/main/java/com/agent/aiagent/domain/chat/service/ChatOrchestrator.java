@@ -146,7 +146,8 @@ public class ChatOrchestrator {
                     executionContext.modelRequest(),
                     executionContext.sources(),
                     executionContext.documentFileIds(),
-                    progressReporter
+                    progressReporter,
+                    executionContext.videoRequestPolicy()
             );
         } catch (Exception exception) {
             log.error(

@@ -2,8 +2,7 @@ package com.agent.aiagent.domain.tool.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
 import com.agent.aiagent.domain.chat.service.AgentProgressReporter;
-import com.agent.aiagent.domain.chat.service.VideoPresetIntent;
-import com.agent.aiagent.domain.chat.service.VideoPresetFontIntent;
+import com.agent.aiagent.domain.chat.service.VideoRequestPolicy;
 import com.agent.aiagent.domain.chat.service.ChatStreamingExecutor;
 import com.agent.aiagent.domain.rag.model.ChatSource;
 import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
@@ -134,6 +133,23 @@ public class ToolCallingExecutor {
             List<String> documentFileIds,
             AgentProgressReporter progressReporter
     ) {
+        return execute(emitter, request, chatModelRequest, sources, documentFileIds, progressReporter,
+                VideoRequestPolicy.from(request, videoStylePresetService::listNames));
+    }
+
+    public SseEmitter execute(
+            SseEmitter emitter,
+            ChatRequest request,
+            ChatModelRequest chatModelRequest,
+            List<ChatSource> sources,
+            List<String> documentFileIds,
+            AgentProgressReporter progressReporter,
+            VideoRequestPolicy policy
+    ) {
+        if (policy == null) {
+            policy = VideoRequestPolicy.from(request, videoStylePresetService::listNames);
+        }
+
         List<ChatSource> safeSources =
                 sources == null
                         ? List.of()
@@ -141,73 +157,12 @@ public class ToolCallingExecutor {
                         sources
                 );
 
-        VideoPresetIntent intent = VideoPresetIntent.analyze(request, videoStylePresetService::listNames);
-        String question = VideoPresetIntent.latestQuestion(request);
-        VideoPresetIntent.OutputSelection output = VideoPresetIntent.outputSelection(question);
-        boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(question);
-        boolean namedPresetGeneration =
-                intent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED;
-        boolean defaultPresetGeneration =
-                intent.kind() == VideoPresetIntent.Kind.GENERATE_DEFAULT;
-        boolean presetLookup =
-                intent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
-                        || intent.kind() == VideoPresetIntent.Kind.LOOKUP_DETAIL;
-
-        boolean hasComposerSelection = request.getVideoStylePresetId() != null
-                && !request.getVideoStylePresetId().isBlank();
-
-        if (output.ambiguous()) {
+        List<ChatModelTool> originalTools = chatModelRequest.tools();
+        boolean presetLookup = policy.lookup();
+        String preflightError = VideoToolCallGuard.preflight(policy, originalTools);
+        if (preflightError != null) {
             return chatStreamingExecutor.executeCompletedResponse(
-                    emitter, request, "생성할 영상 종류가 명확하지 않습니다. 원하는 영상 종류를 확인해 주세요.",
-                    List.of(), safeSources
-            );
-        }
-
-        if (intent.kind() == VideoPresetIntent.Kind.AMBIGUOUS) {
-            return chatStreamingExecutor.executeCompletedResponse(
-                    emitter, request, "사용할 프리셋 또는 요청 내용을 명확히 지정해 다시 요청해 주세요.",
-                    List.of(), safeSources
-            );
-        }
-
-        if (intent.kind() == VideoPresetIntent.Kind.MANAGEMENT) {
-            return chatStreamingExecutor.executeCompletedResponse(
-                    emitter, request, "프리셋 생성, 수정, 삭제는 Settings의 영상 스타일 프리셋에서 할 수 있습니다.",
-                    List.of(), safeSources
-            );
-        }
-
-        List<ChatModelTool> originalTools =
-                chatModelRequest.tools();
-
-        boolean shortsRoute = originalTools.size() == 1
-                && VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(originalTools.getFirst().name());
-        String selectedPresetId = shortsRoute
-                ? VideoPresetIntent.selectedPresetId(request, intent) : null;
-
-        if ((namedPresetGeneration || defaultPresetGeneration
-                || VideoPresetIntent.requestsNewShorts(question))
-                && originalTools.stream().noneMatch(tool ->
-                        VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(tool.name()))) {
-            return chatStreamingExecutor.executeCompletedResponse(
-                    emitter, request, "쇼츠 생성에 필요한 영상 파일을 확인하지 못했습니다. 영상을 첨부해 다시 요청해 주세요.",
-                    List.of(), safeSources
-            );
-        }
-
-        if (presetLookup && originalTools.stream().noneMatch(tool ->
-                VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(tool.name()))) {
-            return chatStreamingExecutor.executeCompletedResponse(
-                    emitter, request, "프리셋 조회 도구를 사용할 수 없습니다. 다시 조회해 주세요.",
-                    List.of(), safeSources
-            );
-        }
-
-        if (output.contrasted() && originalTools.stream().noneMatch(tool ->
-                output.toolName().equals(tool.name()))) {
-            return chatStreamingExecutor.executeCompletedResponse(
-                    emitter, request, "요청한 영상 생성에 필요한 파일을 확인하지 못했습니다. 영상을 첨부해 다시 요청해 주세요.",
-                    List.of(), safeSources
+                    emitter, request, preflightError, List.of(), safeSources
             );
         }
 
@@ -301,108 +256,19 @@ public class ToolCallingExecutor {
                 );
             }
 
-            if (otherVideoRequest && response.toolCalls().stream().anyMatch(call ->
-                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name()))) {
+            VideoToolCallGuard.Decision decision = VideoToolCallGuard.validate(
+                    request, policy, originalTools, currentRequest.tools(), response);
+            if (decision.error() != null) {
                 return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "쇼츠가 아닌 영상 생성 요청입니다. 요청한 영상 종류를 확인해 주세요.",
-                        videoResults, safeSources
-                );
-            }
-
-            // For an explicit output replacement, allow only the selected Tool.
-            // Reject the entire batch before processing any call, including
-            // the reverse case where a rejected summary is proposed for shorts.
-            if (output.contrasted() && (response.toolCalls().size() != 1
-                    || !output.toolName().equals(response.toolCalls().getFirst().name()))) {
-                return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "요청한 영상 종류의 생성 도구를 확인하지 못했습니다. 다시 요청해 주세요.",
-                        videoResults, safeSources
-                );
-            }
-
-            // The composer ID is server-side request metadata. Never allow
-            // a model-proposed value to choose or replace that ID.
-            if (response.toolCalls().stream().anyMatch(call ->
-                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name())
-                            && call.arguments().containsKey("videoStylePresetId"))) {
-                return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "영상 프리셋 선택 정보를 확인하지 못했습니다. 다시 요청해 주세요.",
-                        videoResults, safeSources
-                );
-            }
-
-            boolean presetCallPresent = response.toolCalls().stream().anyMatch(call ->
-                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name())
-                            && call.arguments().containsKey("presetName")
-            );
-
-            boolean selectedPresetCall = selectedPresetId != null && hasSingleShortsCall(response);
-            boolean shortsCallPresent = response.toolCalls().stream().anyMatch(call ->
-                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name()));
-            if (hasComposerSelection && selectedPresetId == null && intent.kind() == VideoPresetIntent.Kind.OTHER
-                    && shortsCallPresent) {
-                // Selecting a preset does not authorize a shorts generation.
-                // A model call may not turn an unrelated/unclear request into encoding.
-                return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "새 쇼츠를 생성하려는 요청인지 확인해 주세요.",
-                        videoResults, safeSources
-                );
-            }
-
-            if (selectedPresetId != null
-                    && response.toolCalls().stream().anyMatch(call -> isVideoGenerationTool(call.name()))
-                    && !selectedPresetCall) {
-                return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "선택한 영상 프리셋은 새 쇼츠 생성에만 적용할 수 있습니다. 요청한 작업을 확인해 주세요.",
-                        videoResults, safeSources
-                );
-            }
-
-            if ((namedPresetGeneration
-                    ? !hasMatchingPresetGenerationCall(request, response, intent)
-                    : presetCallPresent)
-                    || ((defaultPresetGeneration || selectedPresetCall) && hasSingleShortsCall(response)
-                            && !VideoPresetFontIntent.matches(request, response.toolCalls().getFirst().arguments()))) {
-
-                // 현재 요청에서 확정한 프리셋만 전달할 수 있다. 부분 일치, 이름 누락,
-                // 임의의 프리셋 및 폰트 재사용은 실행 전에 중단한다.
-                return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "지정한 프리셋 또는 변경할 폰트 이름을 확인하지 못했습니다. 정확한 이름을 지정해 다시 요청해 주세요.",
-                        videoResults, safeSources
-                );
-            }
-
-            if (defaultPresetGeneration && !hasSingleShortsCall(response)) {
-                return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "쇼츠 생성 도구를 호출하지 못했습니다. 다시 요청해 주세요.",
-                        videoResults, safeSources
-                );
-            }
-
-            boolean lookupCallPresent = response.toolCalls().stream().anyMatch(call ->
-                    VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(call.name()));
-
-            if (presetLookup
-                    ? !hasMatchingPresetLookupCall(response, intent)
-                    : lookupCallPresent) {
-
-                // 조회 범위와 정확한 이름을 검증하며, 다른 도구와 함께 호출하는 것도 허용하지 않는다.
-                return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "프리셋 조회 도구를 호출하지 못했습니다. 다시 조회해 주세요.",
-                        videoResults, safeSources
+                        emitter, request, decision.error(), videoResults, safeSources
                 );
             }
 
             if (!response.hasToolCalls()) {
-                // 명확한 드라마 영상 생성 요청에서 모델이 도구 호출을 생략한 경우,
-                // 사용자가 첨부한 실제 fileId로 도구를 직접 실행한다.
-                if (round == 1
-                        && originalTools.size() == 1
-                        && DRAMA_SUMMARY_GENERATE_TOOL_NAME.equals(originalTools.getFirst().name())
-                        && documentFileIds != null
-                        && !documentFileIds.isEmpty()) {
-                    return executeDirectDramaGeneration(
-                            emitter, request, documentFileIds, progressReporter, safeSources
+                if (round == 1 && policy.needsSource()) {
+                    return chatStreamingExecutor.executeCompletedResponse(
+                            emitter, request, "영상 생성 도구를 호출하지 못했습니다. 원하는 작업과 원본 영상을 확인해 주세요.",
+                            videoResults, safeSources
                     );
                 }
 
@@ -659,7 +525,7 @@ public class ToolCallingExecutor {
                     new ToolExecutionContext(
                             request.getRoomId(),
                             documentFileIds,
-                            selectedPresetCall ? selectedPresetId : null
+                            decision.selectedPresetId()
                     );
 
             /*
@@ -1023,8 +889,8 @@ public class ToolCallingExecutor {
                 }
             }
 
-            if ((namedPresetGeneration || defaultPresetGeneration || output.contrasted() || selectedPresetCall)
-                    && videoResults.isEmpty()) {
+            if (successfulVideoGeneration && videoResults.isEmpty()
+                    && response.toolCalls().stream().anyMatch(call -> VideoRequestPolicy.SOURCE_TOOLS.contains(call.name()))) {
                 // 실제 생성 도구가 반환한 파일 메타데이터가 없으면 재인코딩하지 않는다.
                 return chatStreamingExecutor.executeCompletedResponse(
                         emitter, request, "영상 생성 도구 결과에서 생성 파일을 확인하지 못했습니다.",
@@ -1857,131 +1723,6 @@ public class ToolCallingExecutor {
      *
      * 특정 언어, 프레임워크, frontend/backend, 확장자에는 의존하지 않는다.
      */
-
-    /**
-     * LLM이 명시적인 드라마 생성 요청에 대해 toolCalls=null을 반환한 경우의 실행 경로.
-     * 도구의 실제 실행 결과로만 성공 여부를 판단한다.
-     */
-    private SseEmitter executeDirectDramaGeneration(
-            SseEmitter emitter,
-            ChatRequest request,
-            List<String> documentFileIds,
-            AgentProgressReporter progressReporter,
-            List<ChatSource> safeSources
-    ) {
-        String question = request.getMessages().stream()
-                .filter(message -> message != null && "user".equalsIgnoreCase(message.getRole()))
-                .reduce((first, second) -> second)
-                .map(message -> message.getContent())
-                .orElse("");
-
-        String normalized = question == null ? "" : question.toUpperCase(Locale.ROOT);
-        String mode = normalized.contains("NARRATION") || normalized.contains("나레이션")
-                || normalized.contains("내레이션") ? "NARRATION" : "STORY";
-        if (normalized.contains("STORY") || normalized.contains("스토리 모드")) {
-            mode = "STORY";
-        }
-
-        long durationSeconds = 1200L;
-        java.util.regex.Matcher minutes = java.util.regex.Pattern
-                .compile("(\\d+)\\s*분")
-                .matcher(question == null ? "" : question);
-        java.util.regex.Matcher seconds = java.util.regex.Pattern
-                .compile("(\\d+)\\s*초")
-                .matcher(question == null ? "" : question);
-        if (minutes.find()) {
-            durationSeconds = Long.parseLong(minutes.group(1)) * 60L;
-        } else if (seconds.find()) {
-            durationSeconds = Long.parseLong(seconds.group(1));
-        }
-        if (durationSeconds < 30L || durationSeconds > 7200L) {
-            return chatStreamingExecutor.executeCompletedResponse(
-                    emitter, request, "영상 길이는 30초부터 120분까지 지정할 수 있습니다.",
-                    List.of(), safeSources
-            );
-        }
-
-        Map<String, Object> arguments = new LinkedHashMap<>();
-        arguments.put("episodeFileIds", List.copyOf(documentFileIds));
-        arguments.put("mode", mode);
-        arguments.put("durationSeconds", durationSeconds);
-
-        log.info("LLM 도구 호출 생략 감지. 드라마 생성 직접 실행. episodes={}, mode={}, durationSeconds={}",
-                documentFileIds.size(), mode, durationSeconds);
-        if (progressReporter != null) {
-            progressReporter.running("tool_execution", "드라마 요약 영상 생성 중...");
-        }
-
-        List<ToolResult> results = toolCallProcessor.execute(
-                List.of(new ChatModelToolCall(DRAMA_SUMMARY_GENERATE_TOOL_NAME, arguments)),
-                new ToolExecutionContext(request.getRoomId(), documentFileIds)
-        );
-        ToolResult result = results == null || results.isEmpty() ? null : results.getFirst();
-        VideoResult video = result != null && result.success()
-                ? createDramaSummaryResult(result) : null;
-
-        if (progressReporter != null) {
-            progressReporter.completed("tool_execution",
-                    video != null ? "드라마 요약 영상 생성 완료" : "드라마 요약 영상 생성 실패");
-        }
-        if (video == null) {
-            String failure = result == null ? "도구 실행 결과가 없습니다."
-                    : result.success() ? "영상 결과 메타데이터를 확인할 수 없습니다."
-                    : String.valueOf(result.content());
-            log.warn("드라마 생성 직접 실행 실패. reason={}", failure);
-            return chatStreamingExecutor.executeCompletedResponse(
-                    emitter, request, "드라마 요약 영상 생성에 실패했습니다. " + failure,
-                    List.of(), safeSources
-            );
-        }
-        return chatStreamingExecutor.executeCompletedResponse(
-                emitter, request, createVideoCompletionMessage(List.of(video)),
-                List.of(video), safeSources
-        );
-    }
-
-    private boolean hasMatchingPresetGenerationCall(
-            ChatRequest request,
-            ChatModelResponse response,
-            VideoPresetIntent intent
-    ) {
-        if (!hasSingleShortsCall(response)) {
-            return false;
-        }
-
-        ChatModelToolCall call = response.toolCalls().getFirst();
-
-        return call.arguments().get("presetName") instanceof String name
-                && VideoPresetIntent.namesEqual(intent.presetName(), name)
-                && VideoPresetFontIntent.matches(request, call.arguments());
-    }
-
-    private boolean hasSingleShortsCall(ChatModelResponse response) {
-        return response.toolCalls().size() == 1
-                && VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(response.toolCalls().getFirst().name());
-    }
-
-    private boolean hasMatchingPresetLookupCall(
-            ChatModelResponse response,
-            VideoPresetIntent intent
-    ) {
-        if (response.toolCalls().size() != 1) {
-            return false;
-        }
-
-        ChatModelToolCall call = response.toolCalls().getFirst();
-
-        if (!VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(call.name())) {
-            return false;
-        }
-
-        if (intent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST) {
-            return !call.arguments().containsKey("presetName");
-        }
-
-        return call.arguments().get("presetName") instanceof String name
-                && VideoPresetIntent.namesEqual(intent.presetName(), name);
-    }
 
     private boolean isVideoGenerationTool(String toolName) {
         return VIDEO_SUMMARY_GENERATE_TOOL_NAME.equals(toolName)

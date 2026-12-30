@@ -52,16 +52,6 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             "^(?<name>" + NAME + ")\\s*" + MARKER + "(?:을|를|은|는)?\\s*(?:(?:적용|사용)하지\\s*(?:말고|않고)|말고|대신)\\s+(?<rest>.+)$"
     );
 
-    private static final String GENERATION_REQUEST =
-            "(?:만들(?:어\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|자)"
-                    + "|(?:생성|제작)(?:해\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|하자)"
-                    + "|뽑(?:아\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|자)"
-                    + "|(?:create|generate)(?:\\s+it)?)";
-
-    private static final Pattern GENERATE_END = compile(
-            "^.+?" + GENERATION_REQUEST + "\\s*[.!?요]*$"
-    );
-
     private static final String DEFAULT_STYLE =
             "(?:기본\\s*(?:설정|스타일|값)|설정된\\s*기본\\s*(?:설정|스타일|값))\\s*(?:으로|로)?";
 
@@ -130,27 +120,6 @@ public record VideoPresetIntent(Kind kind, String presetName) {
 
     private static final Pattern SHORTS_TARGET = compile(
             "(?:쇼츠|shorts|short-form)"
-    );
-
-    // Evidence of the requested output, not just a mention of the word 쇼츠.
-    // A direct output phrase can include a count or an object/result particle.
-    // Other wording is left to normal Tool Calling; it is not authorization
-    // to encode a new video merely because the composer has a preset selected.
-    private static final String SHORTS_COUNT =
-            "(?:\\d+|한|두|세|네|몇|하나|둘|셋|넷|여러)\\s*(?:개|편)?";
-
-    private static final Pattern SHORTS_OUTPUT = compile(
-            "(?<![\\p{L}\\p{N}])(?:쇼츠(?:\\s*영상)?|shorts|short-form)(?:을|를|로|으로)?\\s*"
-                    + "(?:" + SHORTS_COUNT + "\\s*)?(?:를|을)?\\s*"
-                    + GENERATION_REQUEST + "\\s*[.!?요]*$"
-    );
-
-    private static final Pattern ENGLISH_SHORTS_OUTPUT = compile(
-            "\\b(?:create|generate)\\s+(?:(?:a|an|\\d+)\\s+)?(?:shorts|short-form video)\\s*[.!?]*$"
-    );
-
-    private static final Pattern EXISTING_SHORTS = compile(
-            "(?:기존|방금\\s*만든|최근|생성한)\\s*(?:쇼츠|shorts|short-form)"
     );
 
     private static final Pattern OTHER_VIDEO_TARGET = compile(
@@ -308,7 +277,9 @@ public record VideoPresetIntent(Kind kind, String presetName) {
                 || SHORTS_TARGET.matcher(defaultRequest.group("body")).find())
                 && isGeneration(defaultRequest.group("body"))
                 && !MULTIPLE_REFERENCES.matcher(defaultRequest.group("body")).matches()) {
-            return intent(Kind.GENERATE_DEFAULT);
+            String body = maskQuoted(defaultRequest.group("body"));
+            return SHORTS_TARGET.matcher(body).find() && !isExplicitNewShorts(body)
+                    ? intent(Kind.AMBIGUOUS) : intent(Kind.GENERATE_DEFAULT);
         }
 
         String unquoted = maskQuoted(question);
@@ -340,8 +311,10 @@ public record VideoPresetIntent(Kind kind, String presetName) {
 
         if (namedRequest.matches() && isGeneration(namedRequest.group("body"))) {
 
+            String body = maskQuoted(namedRequest.group("body"));
             if (EXISTING_EDIT.matcher(question).matches()
-                    || MULTIPLE_REFERENCES.matcher(namedRequest.group("body")).matches()) {
+                    || MULTIPLE_REFERENCES.matcher(namedRequest.group("body")).matches()
+                    || (SHORTS_TARGET.matcher(body).find() && !isExplicitNewShorts(body))) {
                 return intent(Kind.AMBIGUOUS);
             }
 
@@ -379,8 +352,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
 
     private static boolean isExplicitNewShorts(String question) {
         String body = maskQuoted(question);
-        return !EXISTING_SHORTS.matcher(body).find()
-                && (SHORTS_OUTPUT.matcher(body).find() || ENGLISH_SHORTS_OUTPUT.matcher(body).find());
+        return VideoOutputEvidence.createsShorts(body);
     }
 
     private static boolean isGeneration(String body) {
@@ -389,7 +361,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
 
         // The generation verb must close the scoped request; a query about
         // producing presets is not itself a video generation request.
-        return GENERATE_END.matcher(" " + text).matches();
+        return VideoOutputEvidence.creationRequested(text);
     }
 
     private static VideoPresetIntent named(Kind kind, String rawName, Supplier<List<String>> savedNames) {
@@ -468,9 +440,10 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         String tool = null;
 
         if (!unclear && kind != null && !excluded.contains(kind) && isGeneration(body)) {
-            if (kind == OutputKind.SHORTS) {
+            if (kind == OutputKind.SHORTS && isExplicitNewShorts(body)) {
                 tool = "video_shorts_generate";
-            } else if (kind == OutputKind.SUMMARY) {
+            } else if (kind == OutputKind.SUMMARY
+                    && (VideoOutputEvidence.createsSummary(body) || VideoOutputEvidence.createsComposedSummary(body))) {
                 tool = body.contains("드라마") ? "drama_summary_generate" : "video_summary_generate";
             }
         }
@@ -493,7 +466,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         return !summary && VIDEO_TARGET.matcher(body).matches() ? OutputKind.VIDEO : null;
     }
 
-    private static String maskQuoted(String question) {
+    static String maskQuoted(String question) {
         return compile(QUOTED).matcher(question).replaceAll(match -> {
             String text = match.group();
             String label = text.substring(1, text.length() - 1);
