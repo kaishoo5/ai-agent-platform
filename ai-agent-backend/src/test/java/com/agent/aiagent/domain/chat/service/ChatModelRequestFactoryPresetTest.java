@@ -81,6 +81,8 @@ class ChatModelRequestFactoryPresetTest {
         for (String question : List.of(
                 "저장된 프리셋 목록 보여줘",
                 "드라마 프리셋 상세 알려줘",
+                "드라마 프리셋 설정값 알려줘",
+                "드라마2 프리셋의 폰트 설정 알려줘",
                 "예능 프리셋 폰트 정보 조회해줘"
         )) {
 
@@ -112,7 +114,12 @@ class ChatModelRequestFactoryPresetTest {
         for (String question : List.of(
                 "뉴스 프리셋으로 30초 쇼츠 만들어줘",
                 "드라마 프리셋으로 쇼츠 생성해줘",
+                "드라마2 프리셋으로 쇼츠 만들어줘",
+                "드라마 프리셋 말고 예능 프리셋으로 쇼츠 만들어줘",
                 "예능 프리셋으로 쇼츠 만들어줘",
+                "영화 프리셋으로 만들어줘",
+                "예능 프리셋 적용해서 만들어줘",
+                "이 영상으로 예능 프리셋 적용해서 쇼츠 3개 만들어줘",
                 "예능 프리셋 적용하고 제목 폰트만 변경해서 만들어줘",
                 "예능 프리셋 적용하고 제목 폰트만 나눔손글씨로 변경해서 만들어줘"
         )) {
@@ -142,6 +149,10 @@ class ChatModelRequestFactoryPresetTest {
         assertThat(missingSource.tools()).isEmpty();
         assertThat(systemPrompt(missingSource)).contains("원본 영상을 요청");
 
+        ChatModelRequest ambiguous = factory.create(request("드라마 또는 예능 프리셋으로 만들어줘"));
+        assertThat(ambiguous.tools()).isEmpty();
+        assertThat(systemPrompt(ambiguous)).contains("명확하지 않습니다.");
+
         ChatModelRequest mutation = factory.create(request("프리셋 이름 변경해줘"));
 
         assertThat(mutation.tools()).isEmpty();
@@ -163,7 +174,9 @@ class ChatModelRequestFactoryPresetTest {
         for (String question : List.of(
                 "30초 쇼츠 만들어줘",
                 "프리셋 없이 쇼츠 만들어줘",
-                "프리셋 말고 기본 설정으로 쇼츠 만들어줘"
+                "프리셋 말고 기본 설정으로 쇼츠 만들어줘",
+                "예능 프리셋 적용하지 말고 기본 설정으로 만들어줘",
+                "프리셋 없이 만들어줘"
         )) {
 
             ChatRequest request = request(question);

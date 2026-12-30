@@ -2,7 +2,8 @@ package com.agent.aiagent.domain.tool.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
 import com.agent.aiagent.domain.chat.service.AgentProgressReporter;
-import com.agent.aiagent.domain.chat.service.ChatModelRequestFactory;
+import com.agent.aiagent.domain.chat.service.VideoPresetIntent;
+import com.agent.aiagent.domain.chat.service.VideoPresetFontIntent;
 import com.agent.aiagent.domain.chat.service.ChatStreamingExecutor;
 import com.agent.aiagent.domain.rag.model.ChatSource;
 import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
@@ -138,7 +139,50 @@ public class ToolCallingExecutor {
                         sources
                 );
 
-        if (chatModelRequest.tools().isEmpty()) {
+        VideoPresetIntent intent = VideoPresetIntent.analyze(request);
+        boolean namedPresetGeneration =
+                intent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED;
+        boolean defaultPresetGeneration =
+                intent.kind() == VideoPresetIntent.Kind.GENERATE_DEFAULT;
+        boolean presetLookup =
+                intent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
+                        || intent.kind() == VideoPresetIntent.Kind.LOOKUP_DETAIL;
+
+        if (intent.kind() == VideoPresetIntent.Kind.AMBIGUOUS) {
+            return chatStreamingExecutor.executeCompletedResponse(
+                    emitter, request, "사용할 프리셋 또는 요청 내용을 명확히 지정해 다시 요청해 주세요.",
+                    List.of(), safeSources
+            );
+        }
+
+        if (intent.kind() == VideoPresetIntent.Kind.MANAGEMENT) {
+            return chatStreamingExecutor.executeCompletedResponse(
+                    emitter, request, "프리셋 생성, 수정, 삭제는 Settings의 영상 스타일 프리셋에서 할 수 있습니다.",
+                    List.of(), safeSources
+            );
+        }
+
+        List<ChatModelTool> originalTools =
+                chatModelRequest.tools();
+
+        if ((namedPresetGeneration || defaultPresetGeneration)
+                && originalTools.stream().noneMatch(tool ->
+                        VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(tool.name()))) {
+            return chatStreamingExecutor.executeCompletedResponse(
+                    emitter, request, "쇼츠 생성에 필요한 영상 파일을 확인하지 못했습니다. 영상을 첨부해 다시 요청해 주세요.",
+                    List.of(), safeSources
+            );
+        }
+
+        if (presetLookup && originalTools.stream().noneMatch(tool ->
+                VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(tool.name()))) {
+            return chatStreamingExecutor.executeCompletedResponse(
+                    emitter, request, "프리셋 조회 도구를 사용할 수 없습니다. 다시 조회해 주세요.",
+                    List.of(), safeSources
+            );
+        }
+
+        if (originalTools.isEmpty()) {
             return chatStreamingExecutor.execute(
                     emitter,
                     request,
@@ -147,18 +191,6 @@ public class ToolCallingExecutor {
                     safeSources
             );
         }
-
-        List<ChatModelTool> originalTools =
-                chatModelRequest.tools();
-
-        boolean presetLookupOnly = originalTools.size() == 1
-                && VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(originalTools.getFirst().name());
-
-        boolean namedPresetRequested = ChatModelRequestFactory.requiresNamedVideoPreset(request);
-
-        boolean namedPresetGeneration = originalTools.size() == 1
-                && VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(originalTools.getFirst().name())
-                && namedPresetRequested;
 
         ChatModelRequest currentRequest =
                 appendAttachmentCodeGroundingInstruction(
@@ -242,24 +274,38 @@ public class ToolCallingExecutor {
 
             boolean presetCallPresent = response.toolCalls().stream().anyMatch(call ->
                     VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name())
-                            && call.arguments().get("presetName") != null
+                            && call.arguments().containsKey("presetName")
             );
 
-            if ((namedPresetGeneration || presetCallPresent)
-                    && (!namedPresetRequested || !hasExplicitPresetCall(request, response))) {
+            if ((namedPresetGeneration
+                    ? !hasMatchingPresetGenerationCall(request, response, intent)
+                    : presetCallPresent)
+                    || (defaultPresetGeneration && hasSingleShortsCall(response)
+                            && !VideoPresetFontIntent.matches(request, response.toolCalls().getFirst().arguments()))) {
 
-                // 프리셋 이름을 누락하거나 현재 사용자 요청에 없는 이름으로 바꿔 생성하지 않는다.
+                // 현재 요청에서 확정한 프리셋만 전달할 수 있다. 부분 일치, 이름 누락,
+                // 임의의 프리셋 및 폰트 재사용은 실행 전에 중단한다.
                 return chatStreamingExecutor.executeCompletedResponse(
                         emitter, request, "지정한 프리셋 또는 변경할 폰트 이름을 확인하지 못했습니다. 정확한 이름을 지정해 다시 요청해 주세요.",
                         videoResults, safeSources
                 );
             }
 
-            if (presetLookupOnly && (!response.hasToolCalls()
-                    || response.toolCalls().stream().anyMatch(toolCall ->
-                            !VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(toolCall.name())))) {
+            if (defaultPresetGeneration && !hasSingleShortsCall(response)) {
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request, "쇼츠 생성 도구를 호출하지 못했습니다. 다시 요청해 주세요.",
+                        videoResults, safeSources
+                );
+            }
 
-                // 조회 요청에서 모델이 저장된 프리셋을 추측하거나 생성 도구를 실행하지 않도록 한다.
+            boolean lookupCallPresent = response.toolCalls().stream().anyMatch(call ->
+                    VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(call.name()));
+
+            if (presetLookup
+                    ? !hasMatchingPresetLookupCall(response, intent)
+                    : lookupCallPresent) {
+
+                // 조회 범위와 정확한 이름을 검증하며, 다른 도구와 함께 호출하는 것도 허용하지 않는다.
                 return chatStreamingExecutor.executeCompletedResponse(
                         emitter, request, "프리셋 조회 도구를 호출하지 못했습니다. 다시 조회해 주세요.",
                         videoResults, safeSources
@@ -715,7 +761,7 @@ public class ToolCallingExecutor {
                 );
             }
 
-            if (presetLookupOnly) {
+            if (presetLookup) {
 
                 // 저장된 조회 결과를 그대로 반환한다. 임의의 이름 선택이나 추가 LLM 호출을 하지 않는다.
                 String content = toolResults.stream()
@@ -893,6 +939,14 @@ public class ToolCallingExecutor {
                     successfulVideoGeneration = true;
                     break;
                 }
+            }
+
+            if ((namedPresetGeneration || defaultPresetGeneration) && videoResults.isEmpty()) {
+                // 실제 생성 도구가 반환한 파일 메타데이터가 없으면 재인코딩하지 않는다.
+                return chatStreamingExecutor.executeCompletedResponse(
+                        emitter, request, "영상 생성 도구 결과에서 생성 파일을 확인하지 못했습니다.",
+                        videoResults, safeSources
+                );
             }
 
             if (successfulVideoGeneration && !videoResults.isEmpty()) {
@@ -1803,54 +1857,47 @@ public class ToolCallingExecutor {
         );
     }
 
-    private boolean hasExplicitPresetCall(
+    private boolean hasMatchingPresetGenerationCall(
             ChatRequest request,
-            ChatModelResponse response
+            ChatModelResponse response,
+            VideoPresetIntent intent
     ) {
+        if (!hasSingleShortsCall(response)) {
+            return false;
+        }
 
+        ChatModelToolCall call = response.toolCalls().getFirst();
+
+        return call.arguments().get("presetName") instanceof String name
+                && VideoPresetIntent.namesEqual(intent.presetName(), name)
+                && VideoPresetFontIntent.matches(request, call.arguments());
+    }
+
+    private boolean hasSingleShortsCall(ChatModelResponse response) {
+        return response.toolCalls().size() == 1
+                && VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(response.toolCalls().getFirst().name());
+    }
+
+    private boolean hasMatchingPresetLookupCall(
+            ChatModelResponse response,
+            VideoPresetIntent intent
+    ) {
         if (response.toolCalls().size() != 1) {
             return false;
         }
 
         ChatModelToolCall call = response.toolCalls().getFirst();
 
-        if (!VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name()) || call.arguments() == null
-                || !(call.arguments().get("presetName") instanceof String name)
-                || name.isBlank()) {
+        if (!VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(call.name())) {
             return false;
         }
 
-        String question = request.getMessages().stream()
-                .filter(message -> message != null && "user".equalsIgnoreCase(message.getRole()))
-                .reduce((first, second) -> second)
-                .map(message -> message.getContent())
-                .orElse("");
-
-        String normalized = question.toLowerCase(Locale.ROOT);
-
-        return normalized.contains(name.strip().toLowerCase(Locale.ROOT))
-                && hasExplicitPresetFont(normalized, call.arguments(), "titleFont", "제목")
-                && hasExplicitPresetFont(normalized, call.arguments(), "subtitleFont", "자막");
-    }
-
-    private boolean hasExplicitPresetFont(
-            String question,
-            Map<String, Object> arguments,
-            String parameter,
-            String label
-    ) {
-
-        Object value = arguments.get(parameter);
-
-        if (value instanceof String font && !font.isBlank()) {
-            return question.contains(font.strip().toLowerCase(Locale.ROOT));
+        if (intent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST) {
+            return !call.arguments().containsKey("presetName");
         }
 
-        // 변경하라는 요청에 이름이 없으면 프리셋 폰트로 조용히 생성하지 않는다.
-        String changeRequest = label + "\s*폰트(?:만|를|는)?\s*(?:변경|바꿔|교체)";
-
-        return !question.matches("(?s).*" + changeRequest + ".*")
-                || question.matches("(?s).*" + changeRequest + "\s*(?:하지|하지는|하지말).*");
+        return call.arguments().get("presetName") instanceof String name
+                && VideoPresetIntent.namesEqual(intent.presetName(), name);
     }
 
     private boolean isVideoGenerationTool(String toolName) {

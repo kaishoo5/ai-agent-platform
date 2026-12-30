@@ -60,15 +60,17 @@ public class ChatModelRequestFactory {
             ChatRequest request,
             AgentProgressReporter progressReporter
     ) {
-        boolean presetRequest = mentionsVideoPreset(request) && !isExplicitNoPresetRequest(request);
-        boolean presetGenerationRequest = requiresNamedVideoPreset(request);
-        boolean presetLookupRequest = presetRequest
-                && !presetGenerationRequest
-                && detectVideoPresetLookupRequest(request);
+        VideoPresetIntent presetIntent = VideoPresetIntent.analyze(request);
 
-        boolean presetNonExecutionRequest = presetRequest
-                && !presetGenerationRequest
-                && !presetLookupRequest;
+        boolean presetRequest = presetIntent.kind() != VideoPresetIntent.Kind.OTHER;
+        boolean presetGenerationRequest = presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED
+                || presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_DEFAULT;
+
+        boolean presetLookupRequest = presetIntent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
+                || presetIntent.kind() == VideoPresetIntent.Kind.LOOKUP_DETAIL;
+
+        boolean presetNonExecutionRequest = presetIntent.kind() == VideoPresetIntent.Kind.AMBIGUOUS
+                || presetIntent.kind() == VideoPresetIntent.Kind.MANAGEMENT;
 
         boolean fontListRequest = !presetRequest
                 && detectVideoFontListRequest(request);
@@ -234,6 +236,13 @@ public class ChatModelRequestFactory {
                         다른 프리셋으로 대체하거나 실패한 요청을 재시도하지 마세요.
                         영상 생성, 편집 또는 프리셋 생성·수정·삭제는 수행하지 마세요.
                         """));
+
+                directedMessages.add(new ChatModelMessage(
+                        "system",
+                        presetIntent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
+                                ? "현재 요청은 전체 목록 조회입니다. presetName을 생략하세요."
+                                : "현재 요청은 상세 이름 조회입니다. 사용자가 지정한 정확한 이름을 presetName으로 전달하세요."
+                ));
 
             } else if ("video_font_list".equals(videoToolName)) {
 
@@ -482,6 +491,8 @@ public class ChatModelRequestFactory {
                                 - 프리셋의 폰트 및 스타일은 Backend에서 실제 저장된 값으로 조회합니다.
                                 - 생성 전에 별도의 프리셋 목록 조회나 상세 조회를 호출할 필요는 없습니다.
                                 - 프리셋 이름 또는 스타일 JSON을 추측하거나 만들어내지 마세요.
+                                - 예: "예능 프리셋으로 쇼츠 3개 만들어줘" → presetName="예능", count=3.
+                                - 사용자가 명시한 이름 자체에 프리셋이라는 단어가 포함된 경우에만 이를 유지하세요.
                                 - 프리셋을 지정하지 않은 요청 또는 프리셋 없이 생성하라는 요청은 presetName을 반드시 생략하세요.
                                 - 프리셋 사용을 요청했지만 정확한 이름이 없는 경우 이름을 확인하세요.
                                 - 사용자가 명시적으로 지정한 폰트 인자만 필요에 따라 함께 전달하세요.
@@ -546,6 +557,18 @@ public class ChatModelRequestFactory {
                                 """
                         )
                 );
+
+                if (presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_DEFAULT) {
+                    directedMessages.add(new ChatModelMessage(
+                            "system",
+                            "현재 요청은 프리셋 없이 기본 스타일로 생성하는 요청입니다. presetName을 반드시 생략하세요."
+                    ));
+                } else if (presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED) {
+                    directedMessages.add(new ChatModelMessage(
+                            "system",
+                            "현재 요청은 지정된 프리셋으로 생성하는 요청입니다. 제외한 이름이 아닌 최종 적용 이름을 presetName에 전달하세요."
+                    ));
+                }
             }
             messages = List.copyOf(directedMessages);
         }
@@ -563,6 +586,13 @@ public class ChatModelRequestFactory {
                     프리셋은 영상 스타일 조회 또는 새 쇼츠 생성에만 사용합니다.
                     요청이 불명확하면 사용자가 원하는 작업을 확인하세요.
                     """));
+
+            if (presetIntent.kind() == VideoPresetIntent.Kind.AMBIGUOUS) {
+                directedMessages.add(new ChatModelMessage(
+                        "system",
+                        "프리셋 이름 또는 요청이 명확하지 않습니다. 실제 이름과 원하는 작업을 사용자에게 확인하세요."
+                ));
+            }
 
             messages = List.copyOf(directedMessages);
 
@@ -1044,188 +1074,9 @@ public class ChatModelRequestFactory {
         return false;
     }
 
-    private static String latestUserQuestion(ChatRequest request) {
-
-        if (request == null || request.getMessages() == null) {
-            return "";
-        }
-
-        return request.getMessages().stream()
-                .filter(message -> message != null
-                        && "user".equalsIgnoreCase(message.getRole()))
-                .reduce((first, second) -> second)
-                .map(message -> message.getContent())
-                .orElse("")
-                .toLowerCase(Locale.ROOT);
-    }
-
     public static boolean requiresNamedVideoPreset(ChatRequest request) {
 
-        return mentionsVideoPreset(request)
-                && !isExplicitNoPresetRequest(request)
-                && isPresetGenerationRequest(request);
-    }
-
-    private static boolean mentionsVideoPreset(ChatRequest request) {
-
-        String question = latestUserQuestion(request);
-
-        if (!question.contains("프리셋") && !question.contains("preset")) {
-            return false;
-        }
-
-        boolean unrelatedTechnicalPreset = question.contains("코드")
-                || question.contains("빌드")
-                || question.contains("컴파일")
-                || question.contains("프로젝트")
-                || question.contains("config")
-                || question.contains("babel")
-                || question.contains("eslint")
-                || question.contains("vite")
-                || question.contains("webpack")
-                || question.contains("typescript")
-                || question.contains("build");
-
-        boolean videoContext = question.contains("영상")
-                || question.contains("쇼츠")
-                || question.contains("제목")
-                || question.contains("자막")
-                || question.contains("스타일")
-                || question.contains("드라마")
-                || question.contains("예능")
-                || question.contains("shorts")
-                || question.contains("short-form")
-                || question.contains("video")
-                || question.contains("subtitle")
-                || question.contains("title")
-                || question.contains("style");
-
-        if (unrelatedTechnicalPreset && !videoContext) {
-            return false;
-        }
-
-        return videoContext
-                || detectVideoPresetLookupRequest(request)
-                || question.contains("저장")
-                || question.contains("이름")
-                || question.contains("삭제")
-                || question.contains("덮어")
-                || question.contains("수정")
-                || question.contains("적용")
-                || question.contains("새 프리셋")
-                || question.contains("프리셋 만들")
-                || question.contains("saved preset")
-                || question.contains("rename preset")
-                || question.contains("delete preset")
-                || question.contains("create preset");
-    }
-
-    private static boolean isExplicitNoPresetRequest(ChatRequest request) {
-
-        String question = latestUserQuestion(request);
-
-        return question.contains("프리셋 없이")
-                || question.contains("프리셋을 사용하지")
-                || question.contains("프리셋 사용하지")
-                || question.contains("프리셋을 적용하지")
-                || question.contains("프리셋 적용하지")
-                || question.contains("프리셋 미적용")
-                || question.contains("프리셋 말고")
-                || question.contains("프리셋 안 쓰")
-                || question.contains("프리셋 안쓰")
-                || question.contains("without preset")
-                || question.contains("without a preset")
-                || question.contains("no preset")
-                || question.contains("don't use a preset");
-    }
-
-    private static boolean isPresetGenerationRequest(ChatRequest request) {
-
-        String question = latestUserQuestion(request);
-
-        boolean shorts = question.contains("쇼츠")
-                || question.contains("shorts")
-                || question.contains("short-form");
-
-        boolean create = question.contains("만들")
-                || question.contains("생성")
-                || question.contains("제작")
-                || question.contains("create")
-                || question.contains("generate");
-
-        boolean existingEdit = (question.contains("방금 만든")
-                || question.contains("기존 쇼츠")
-                || question.contains("최근 쇼츠")
-                || question.contains("생성한 쇼츠"))
-                && (question.contains("변경")
-                || question.contains("바꿔")
-                || question.contains("수정")
-                || question.contains("적용"));
-
-        boolean presetCreation = question.matches(
-                "(?s).*프리셋(?:을|를)?\\s*(?:하나\\s*|새로\\s*)?(?:만들|생성|저장).*"
-        ) || question.matches(
-                "(?s).*(?:create|save)\\s+(?:a\\s+|new\\s+)*(?:video\\s+|shorts\\s+|style\\s+)*preset.*"
-        );
-
-        boolean presetApplication = question.contains("프리셋으로")
-                || question.contains("프리셋 적용")
-                || question.contains("프리셋을 적용")
-                || question.contains("프리셋 사용")
-                || question.contains("프리셋을 사용")
-                || question.contains("프리셋 기반")
-                || (question.contains("preset")
-                && (question.contains("with") || question.contains("apply") || question.contains("using")));
-
-        // 영상 프리셋으로 신규 생성할 때 쇼츠라는 단어를 생략하는 경우도 지원한다.
-        boolean otherVideoGeneration = !shorts && (question.contains("요약") || question.contains("summary"));
-
-        return (shorts || presetApplication) && create && !existingEdit
-                && !presetCreation && !otherVideoGeneration;
-    }
-
-    private static boolean detectVideoPresetLookupRequest(ChatRequest request) {
-
-        String question = latestUserQuestion(request);
-
-        // A request to change a preset is not a query, even if it also
-        // contains a general expression such as "show me".
-        boolean mutation = question.contains("삭제")
-                || question.contains("덮어")
-                || question.contains("덮어쓰기")
-                || question.contains("이름 변경")
-                || question.contains("저장해")
-                || question.contains("수정해")
-                || question.contains("생성해")
-                || question.contains("만들어")
-                || question.contains("적용해")
-                || question.contains("바꿔")
-                || question.contains("rename")
-                || question.contains("delete")
-                || question.contains("overwrite");
-
-        if (mutation) {
-            return false;
-        }
-
-        return question.contains("목록")
-                || question.contains("리스트")
-                || question.contains("조회")
-                || question.contains("상세")
-                || question.contains("정보")
-                || question.contains("알려")
-                || question.contains("보여")
-                || question.contains("있어")
-                || question.contains("있나")
-                || question.contains("있니")
-                || question.contains("있냐")
-                || question.contains("있는지")
-                || question.contains("뭐가")
-                || question.contains("어떤")
-                || question.contains("list")
-                || question.contains("detail")
-                || question.contains("show")
-                || question.contains("available");
+        return VideoPresetIntent.analyze(request).kind() == VideoPresetIntent.Kind.GENERATE_NAMED;
     }
 
     private boolean detectVideoFontListRequest(

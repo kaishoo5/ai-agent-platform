@@ -1,0 +1,76 @@
+package com.agent.aiagent.domain.chat.service;
+
+import org.junit.jupiter.api.Test;
+
+import static com.agent.aiagent.domain.chat.service.VideoPresetIntent.Kind.*;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class VideoPresetIntentTest {
+
+    @Test
+    void 사용자_프리셋_요청_9개를_정확하게_구분한다() {
+
+        assertIntent("드라마 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "드라마");
+        assertIntent("드라마2 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "드라마2");
+        assertIntent("드라마 프리셋 말고 예능 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "예능");
+        assertIntent("프리셋 없이 쇼츠 만들어줘", GENERATE_DEFAULT, null);
+        assertIntent("예능 프리셋 적용하지 말고 기본 설정으로 만들어줘", GENERATE_DEFAULT, null);
+        assertIntent("예능 프리셋 적용해서 만들어줘", GENERATE_NAMED, "예능");
+        assertIntent("영화 프리셋으로 만들어줘", GENERATE_NAMED, "영화");
+        assertIntent("저장된 프리셋 목록 보여줘", LOOKUP_LIST, null);
+        assertIntent("드라마 프리셋 설정값 알려줘", LOOKUP_DETAIL, "드라마");
+    }
+
+    @Test
+    void 이름의_내부_공백과_인용문_문자는_보존하고_조사만_구분한다() {
+
+        assertIntent("따뜻한  드라마 프리셋으로 만들어줘", GENERATE_NAMED, "따뜻한  드라마");
+        assertIntent("\"따뜻한 드라마\" 프리셋을 적용해서 만들어줘", GENERATE_NAMED, "따뜻한 드라마");
+        assertIntent("드라마2 프리셋의 폰트 설정 알려줘", LOOKUP_DETAIL, "드라마2");
+        assertIntent("프리셋 \"드라마2\"를 적용해 만들어줘", GENERATE_NAMED, "드라마2");
+        assertIntent("프리셋 \"드라마2\"의 상세 설정 알려줘", LOOKUP_DETAIL, "드라마2");
+        assertIntent("드라마 프리셋은 말고 예능 프리셋으로 쇼츠 만들어줘", GENERATE_NAMED, "예능");
+        assertIntent("“드라마 프리셋”으로 만들어줘", GENERATE_NAMED, "드라마 프리셋");
+        assertIntent("이 영상으로 예능 프리셋 적용해서 쇼츠 3개 만들어줘", GENERATE_NAMED, "예능");
+        assertIntent("예능 프리셋 적용하고 제목 폰트만 나눔손글씨로 변경해서 만들어줘", GENERATE_NAMED, "예능");
+
+        assertThat(VideoPresetIntent.namesEqual("  Drama 2 ", "DRAMA 2")).isTrue();
+        assertThat(VideoPresetIntent.namesEqual("\u00a0따뜻한 드라마\uFEFF", "따뜻한 드라마")).isTrue();
+        assertThat(VideoPresetIntent.namesEqual("드라마", "드라마2")).isFalse();
+        assertThat(VideoPresetIntent.namesEqual("따뜻한 드라마", "따뜻한드라마")).isFalse();
+        assertThat(VideoPresetIntent.namesEqual("따뜻한  드라마", "따뜻한 드라마")).isFalse();
+        assertThat(VideoPresetIntent.namesEqual(null, "드라마")).isFalse();
+    }
+
+    @Test
+    void 애매한_이름과_복수_선택_요청은_실행하지_않는다() {
+
+        assertIntent("프리셋으로 만들어줘", AMBIGUOUS, null);
+        assertIntent("드라마 또는 예능 프리셋으로 만들어줘", AMBIGUOUS, null);
+        assertIntent("드라마 프리셋 말고 만들어줘", AMBIGUOUS, null);
+        assertIntent("드라마 프리셋 말고 드라마 프리셋으로 쇼츠 만들어줘", AMBIGUOUS, null);
+        assertIntent("그 프리셋으로 만들어줘", AMBIGUOUS, null);
+        assertIntent("제목 폰트는 나눔손글씨로 바꾸고 예능 프리셋으로 쇼츠 만들어줘", AMBIGUOUS, null);
+        assertIntent("쇼츠 프리셋 만들어줘", MANAGEMENT, null);
+        assertIntent("프리셋 이름 변경해줘", MANAGEMENT, null);
+    }
+
+    @Test
+    void 일반_코드와_생성_요청은_기존_라우팅을_유지한다() {
+
+        assertIntent("Vite 빌드 preset 설정 알려줘", OTHER, null);
+        assertIntent("30초 쇼츠 만들어줘", OTHER, null);
+        assertIntent("기본값으로 만들어줘", OTHER, null);
+        assertIntent("\"Python\" 정보 알려줘", OTHER, null);
+        assertIntent("\"자료\"로 만들어줘", OTHER, null);
+        assertIntent("기본 스타일로 쇼츠 만들어줘", GENERATE_DEFAULT, null);
+        assertIntent("프리셋 없이 만들어줘", GENERATE_DEFAULT, null);
+    }
+
+    private void assertIntent(String question, VideoPresetIntent.Kind kind, String name) {
+
+        assertThat(VideoPresetIntent.analyze(question))
+                .as(question)
+                .isEqualTo(new VideoPresetIntent(kind, name));
+    }
+}
