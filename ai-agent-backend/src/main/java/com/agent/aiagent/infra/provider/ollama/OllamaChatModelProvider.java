@@ -30,21 +30,12 @@ public class OllamaChatModelProvider
     public ChatModelResponse chatOnce(
             ChatModelRequest request
     ) {
+        String model = resolveModel(request.modelType());
+        List<OllamaChatMessage> messages = toOllamaMessages(request.messages());
         OllamaChatResponse response =
-                ollamaClient.chatOnce(
-                        resolveModel(
-                                request.modelType()
-                        ),
-                        toOllamaMessages(
-                                request.messages()
-                        ),
-                        request.tools()
-                                .stream()
-                                .map(
-                                        ollamaToolMapper::map
-                                )
-                                .toList()
-                );
+                request.maxOutputTokens() != null
+                        ? ollamaClient.chatBrief(model, messages, request.maxOutputTokens())
+                        : ollamaClient.chatOnce(model, messages, toOllamaTools(request.tools()));
 
         String content =
                 response.getMessage() == null

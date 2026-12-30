@@ -17,6 +17,8 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, String
             String role
     );
 
+    Optional<ChatMessage> findFirstByRoomIdAndRoleOrderByCreatedAtAsc(String roomId, String role);
+
     Optional<ChatMessage> findFirstByRoomIdAndRoleOrderByCreatedAtDesc(
             String roomId,
             String role

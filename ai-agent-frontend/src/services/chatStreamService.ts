@@ -26,6 +26,7 @@ export interface AgentStep {
 }
 
 interface ChatStreamHandlers {
+    onDone?: (autoTitle: boolean) => void;
     onChunk: (
         chunk: string,
     ) => void;
@@ -264,6 +265,7 @@ export async function streamChat(
                 if (
                     eventName === "done"
                 ) {
+                    handlers.onDone?.(data === "title");
                     return;
                 }
             }

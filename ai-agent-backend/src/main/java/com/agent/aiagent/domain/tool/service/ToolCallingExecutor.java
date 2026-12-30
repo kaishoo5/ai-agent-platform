@@ -161,6 +161,7 @@ public class ToolCallingExecutor {
         boolean presetLookup = policy.lookup();
         String preflightError = VideoToolCallGuard.preflight(policy, originalTools);
         if (preflightError != null) {
+            request.suppressAutoTitle();
             return chatStreamingExecutor.executeCompletedResponse(
                     emitter, request, preflightError, List.of(), safeSources
             );
@@ -259,6 +260,7 @@ public class ToolCallingExecutor {
             VideoToolCallGuard.Decision decision = VideoToolCallGuard.validate(
                     request, policy, originalTools, currentRequest.tools(), response);
             if (decision.error() != null) {
+                request.suppressAutoTitle();
                 return chatStreamingExecutor.executeCompletedResponse(
                         emitter, request, decision.error(), videoResults, safeSources
                 );
@@ -266,6 +268,7 @@ public class ToolCallingExecutor {
 
             if (!response.hasToolCalls()) {
                 if (round == 1 && policy.needsSource()) {
+                    request.suppressAutoTitle();
                     return chatStreamingExecutor.executeCompletedResponse(
                             emitter, request, "영상 생성 도구를 호출하지 못했습니다. 원하는 작업과 원본 영상을 확인해 주세요.",
                             videoResults, safeSources
@@ -688,6 +691,7 @@ public class ToolCallingExecutor {
                     .filter(call -> DRAMA_SUMMARY_GENERATE_TOOL_NAME.equals(call.name()))
                     .count();
             if (dramaCallCount > 1) {
+                request.suppressAutoTitle();
                 log.warn("한 라운드에 드라마 생성 도구가 중복 요청되었습니다. round={}, count={}",
                         round, dramaCallCount);
                 return chatStreamingExecutor.executeCompletedResponse(
@@ -701,6 +705,9 @@ public class ToolCallingExecutor {
                             response.toolCalls(),
                             toolExecutionContext
                     );
+            if (toolResults.stream().anyMatch(result -> result == null || !result.success())) {
+                request.suppressAutoTitle();
+            }
 
             if (progressReporter != null) {
                 progressReporter.completed(
@@ -719,6 +726,9 @@ public class ToolCallingExecutor {
                         .distinct()
                         .collect(Collectors.joining(System.lineSeparator() + System.lineSeparator()));
 
+                if (content.isBlank()) {
+                    request.suppressAutoTitle();
+                }
                 return chatStreamingExecutor.executeCompletedResponse(
                         emitter, request,
                         content.isBlank() ? "프리셋 조회 결과를 확인하지 못했습니다." : content,
@@ -746,6 +756,7 @@ public class ToolCallingExecutor {
                     if (progressReporter != null) {
                         progressReporter.completed("tool_execution", "영상 생성 실패");
                     }
+                    request.suppressAutoTitle();
                     return chatStreamingExecutor.executeCompletedResponse(
                             emitter, request, "영상 생성에 실패했습니다. " + reason,
                             videoResults, safeSources
@@ -891,6 +902,7 @@ public class ToolCallingExecutor {
 
             if (successfulVideoGeneration && videoResults.isEmpty()
                     && response.toolCalls().stream().anyMatch(call -> VideoRequestPolicy.SOURCE_TOOLS.contains(call.name()))) {
+                request.suppressAutoTitle();
                 // 실제 생성 도구가 반환한 파일 메타데이터가 없으면 재인코딩하지 않는다.
                 return chatStreamingExecutor.executeCompletedResponse(
                         emitter, request, "영상 생성 도구 결과에서 생성 파일을 확인하지 못했습니다.",

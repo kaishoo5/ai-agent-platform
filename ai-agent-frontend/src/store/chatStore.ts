@@ -5,6 +5,7 @@ import {
     deleteChatFile,
     deleteChatRoom,
     getChatFiles,
+    getChatRoom,
     getChatRoomMessages,
     getChatRooms,
     updateChatRoomPinned,
@@ -27,7 +28,13 @@ export interface ExecutionStep {
     message: string;
 }
 
+const titleRefreshes = new Set<string>();
+const titlePending = (room: ChatRoom | undefined) =>
+    room?.titleState === "ELIGIBLE" || room?.titleState === "RUNNING";
+
 interface ChatStore {
+    watchAutoTitle: (roomId: string) => Promise<void>;
+
     rooms: ChatRoom[];
 
     activeRoomId: string | null;
@@ -318,6 +325,11 @@ export const useChatStore = create<ChatStore>((
             await get().setActiveRoom(
                 activeRoomId,
             );
+            for (const room of rooms) {
+                if (room.titleState === "RUNNING") {
+                    void get().watchAutoTitle(room.id);
+                }
+            }
         } catch (error) {
             console.error(
                 "채팅방 목록을 불러오는 중 오류가 발생했습니다.",
@@ -334,6 +346,42 @@ export const useChatStore = create<ChatStore>((
         }
     },
 
+    watchAutoTitle: async (roomId) => {
+        if (titleRefreshes.has(roomId) || !titlePending(get().rooms.find(room => room.id === roomId))) {
+            return;
+        }
+        titleRefreshes.add(roomId);
+        try {
+            const deadline = Date.now() + 65_000;
+            for (let attempt = 0; attempt < 24 && Date.now() < deadline; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, attempt < 5 ? 1000 : 3000));
+                if (!titlePending(get().rooms.find(room => room.id === roomId))) {
+                    return;
+                }
+                try {
+                    const response = await getChatRoom(roomId);
+                    set(state => ({
+                        rooms: state.rooms.map(room =>
+                            room.id === roomId && titlePending(room)
+                                ? {...room, title: response.title, titleState: response.titleState}
+                                : room,
+                        ),
+                    }));
+                    if (!titlePending(get().rooms.find(room => room.id === roomId))) {
+                        return;
+                    }
+                } catch {
+                    // A deleted room or a transient network failure must never recreate a room.
+                    if (!get().rooms.some(room => room.id === roomId)) {
+                        return;
+                    }
+                }
+            }
+        } finally {
+            titleRefreshes.delete(roomId);
+        }
+    },
+
     refreshRooms: async () => {
         try {
             const roomResponses = await getChatRooms();
@@ -346,6 +394,10 @@ export const useChatStore = create<ChatStore>((
 
                     return {
                         ...roomResponse,
+                        ...(existingRoom && !titlePending(existingRoom)
+                            && (roomResponse.titleState === "ELIGIBLE" || roomResponse.titleState === "RUNNING")
+                            ? {title: existingRoom.title, titleState: existingRoom.titleState}
+                            : {}),
                         messages: existingRoom?.messages ?? [],
                         files: existingRoom?.files ?? [],
                     };
@@ -741,6 +793,7 @@ export const useChatStore = create<ChatStore>((
                     ? {
                         ...room,
                         title: roomResponse.title,
+                        titleState: roomResponse.titleState,
                         updatedAt: roomResponse.updatedAt,
                     }
                     : room

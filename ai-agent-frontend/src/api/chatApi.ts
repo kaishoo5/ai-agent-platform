@@ -106,6 +106,14 @@ function parseSources(
     }
 }
 
+export async function getChatRoom(roomId: string): Promise<ChatRoomResponse> {
+    const response = await chatApi.get<ChatRoomResponse>(
+        `/rooms/${encodeURIComponent(roomId)}`,
+        {timeout: 5000},
+    );
+    return response.data;
+}
+
 export async function getChatRooms(): Promise<ChatRoomResponse[]> {
     const response = await chatApi.get<ChatRoomResponse[]>(
         "/rooms",

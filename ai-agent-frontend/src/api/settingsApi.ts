@@ -166,3 +166,13 @@ export async function deleteAllAgentMemories(): Promise<void> {
         "/api/settings/memory",
     );
 }
+
+export async function getChatAutoTitleEnabled(): Promise<boolean> {
+    const response = await api.get<{enabled: boolean}>("/api/settings/chat-title");
+    return response.data.enabled;
+}
+
+export async function updateChatAutoTitleEnabled(enabled: boolean): Promise<boolean> {
+    const response = await api.put<{enabled: boolean}>("/api/settings/chat-title", {enabled});
+    return response.data.enabled;
+}

@@ -51,6 +51,7 @@ export interface ChatMessage {
 export interface ChatRoom {
     id: string;
     title: string;
+    titleState?: "LEGACY" | "ELIGIBLE" | "RUNNING" | "CLOSED" | "MANUAL";
     pinned: boolean;
     createdAt: string;
     updatedAt: string;
@@ -61,6 +62,7 @@ export interface ChatRoom {
 export interface ChatRoomResponse {
     id: string;
     title: string;
+    titleState?: "LEGACY" | "ELIGIBLE" | "RUNNING" | "CLOSED" | "MANUAL";
     pinned: boolean;
     createdAt: string;
     updatedAt: string;

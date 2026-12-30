@@ -25,4 +25,11 @@ public class ChatRequest {
 
     // Optional composer selection; not part of the user message or Tool schema.
     private String videoStylePresetId;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean autoTitleSuppressed;
+
+    public void suppressAutoTitle() {
+        autoTitleSuppressed = true;
+    }
 }

@@ -32,6 +32,7 @@ public class ChatStreamingExecutor {
     private final AgentMemoryService agentMemoryService;
     private final ChatFileRepository chatFileRepository;
     private final ObjectMapper objectMapper;
+    private final ChatAutoTitleService chatAutoTitleService;
 
     public SseEmitter createEmitter() {
         return new SseEmitter(
@@ -78,6 +79,7 @@ public class ChatStreamingExecutor {
 
         AtomicBoolean responseSaved =
                 new AtomicBoolean(false);
+        AtomicBoolean modelDone = new AtomicBoolean(false);
 
         List<ChatSource> safeSources =
                 sources == null
@@ -121,6 +123,13 @@ public class ChatStreamingExecutor {
                         response -> {
                             if (terminated.get()) {
                                 return;
+                            }
+
+                            if (response.done()) {
+                                modelDone.set(true);
+                            }
+                            if (response.hasToolCalls()) {
+                                request.suppressAutoTitle();
                             }
 
                             String chunk =
@@ -296,13 +305,17 @@ public class ChatStreamingExecutor {
                                     );
                                 }
 
+                                if (!modelDone.get() || terminated.get()) {
+                                    request.suppressAutoTitle();
+                                }
                                 emitter.send(
                                         SseEmitter.event()
                                                 .name("done")
-                                                .data("")
+                                                .data(ChatAutoTitleService.eligibleResponse(request, assistantContent.toString()) ? "title" : "")
                                 );
 
                                 emitter.complete();
+                                chatAutoTitleService.afterReply(request, assistantContent.toString());
                             } catch (
                                     AsyncRequestNotUsableException
                                     | IllegalStateException exception
@@ -493,10 +506,11 @@ public class ChatStreamingExecutor {
             emitter.send(
                     SseEmitter.event()
                             .name("done")
-                            .data("")
+                            .data(ChatAutoTitleService.eligibleResponse(request, safeContent) ? "title" : "")
             );
 
             emitter.complete();
+            chatAutoTitleService.afterReply(request, safeContent);
 
             log.debug(
                     "완료된 AI 응답 SSE 전송 완료. roomId={}, contentLength={}, videoCount={}",
