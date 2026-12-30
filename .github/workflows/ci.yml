@@ -1,0 +1,107 @@
+name: CI
+
+on:
+    push:
+        branches:
+            - main
+    pull_request:
+        branches:
+            - main
+        types:
+            - opened
+            - synchronize
+            - reopened
+            - ready_for_review
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    frontend:
+        name: Frontend CI
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        defaults:
+            run:
+                working-directory: ai-agent-frontend
+
+        steps:
+            - name: Check out source
+              uses: actions/checkout@v5
+              with:
+                  persist-credentials: false
+
+            - name: Set up Node.js
+              uses: actions/setup-node@v6
+              with:
+                  node-version: '24'
+                  cache: npm
+                  cache-dependency-path: ai-agent-frontend/package-lock.json
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Lint
+              run: npm run lint
+
+            - name: Build
+              run: npm run build
+
+    backend:
+        name: Backend CI
+        runs-on: ubuntu-24.04
+        timeout-minutes: 25
+        defaults:
+            run:
+                working-directory: ai-agent-backend
+
+        services:
+            mariadb:
+                image: mariadb:11.4
+                env:
+                    MARIADB_DATABASE: ai_agent_ci
+                    MARIADB_USER: ci
+                    MARIADB_PASSWORD: ci-password
+                    MARIADB_RANDOM_ROOT_PASSWORD: 'yes'
+                ports:
+                    - 3306:3306
+                options: >-
+                    --health-cmd="healthcheck.sh --connect --innodb_initialized"
+                    --health-interval=10s
+                    --health-timeout=5s
+                    --health-retries=10
+
+        steps:
+            - name: Check out source
+              uses: actions/checkout@v5
+              with:
+                  persist-credentials: false
+
+            - name: Set up Java and Gradle cache
+              uses: actions/setup-java@v5
+              with:
+                  distribution: temurin
+                  java-version: '21'
+                  cache: gradle
+                  cache-dependency-path: |
+                      ai-agent-backend/build.gradle
+                      ai-agent-backend/settings.gradle
+                      ai-agent-backend/gradle/wrapper/gradle-wrapper.properties
+
+            - name: Build and run all tests
+              env:
+                  # Use only the disposable CI database; never the application database.
+                  SPRING_DATASOURCE_URL: jdbc:mariadb://127.0.0.1:3306/ai_agent_ci
+                  SPRING_DATASOURCE_USERNAME: ci
+                  SPRING_DATASOURCE_PASSWORD: ci-password
+                  SPRING_JPA_HIBERNATE_DDL_AUTO: create-drop
+                  # Dummy values allow context loading without paid services or secrets.
+                  TAVILY_API_KEY: ci-placeholder
+                  GEMINI_API_KEY: ci-placeholder
+                  APP_TAVILY_BASEURL: http://127.0.0.1:9
+                  GEMINI_API_BASEURL: http://127.0.0.1:9
+              run: bash ./gradlew --no-daemon build
