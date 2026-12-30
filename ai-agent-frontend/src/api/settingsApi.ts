@@ -7,6 +7,9 @@ import type {
     RuntimeSettings,
     VideoFont,
     VideoSettingsUpdateRequest,
+    VideoStylePreset,
+    VideoStylePresetCreateRequest,
+    VideoStylePresetValues,
 } from "../types/settings";
 
 export async function getRuntimeSettings(): Promise<RuntimeSettings> {
@@ -56,6 +59,57 @@ export async function updateVideoSettings(
     );
 
     return response.data;
+}
+
+export async function getVideoStylePresets(): Promise<VideoStylePreset[]> {
+    const response = await api.get<VideoStylePreset[]>(
+        "/api/settings/video/presets",
+    );
+
+    return response.data;
+}
+
+export async function createVideoStylePreset(
+    request: VideoStylePresetCreateRequest,
+): Promise<VideoStylePreset> {
+    const response = await api.post<VideoStylePreset>(
+        "/api/settings/video/presets",
+        request,
+    );
+
+    return response.data;
+}
+
+export async function overwriteVideoStylePreset(
+    id: string,
+    request: VideoStylePresetValues,
+): Promise<VideoStylePreset> {
+    const response = await api.put<VideoStylePreset>(
+        `/api/settings/video/presets/${encodeURIComponent(id)}`,
+        request,
+    );
+
+    return response.data;
+}
+
+export async function renameVideoStylePreset(
+    id: string,
+    name: string,
+): Promise<VideoStylePreset> {
+    const response = await api.patch<VideoStylePreset>(
+        `/api/settings/video/presets/${encodeURIComponent(id)}/name`,
+        {name},
+    );
+
+    return response.data;
+}
+
+export async function deleteVideoStylePreset(
+    id: string,
+): Promise<void> {
+    await api.delete(
+        `/api/settings/video/presets/${encodeURIComponent(id)}`,
+    );
 }
 
 export async function getAgentMemories(): Promise<AgentMemory[]> {

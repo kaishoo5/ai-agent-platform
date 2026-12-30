@@ -14,6 +14,7 @@ import type {
 } from "../../types/settings";
 
 import VideoStylePreview from "./VideoStylePreview.tsx";
+import VideoStylePresets from "./VideoStylePresets.tsx";
 
 interface VideoSettingsSectionProps {
     settings: RuntimeSettings;
@@ -519,6 +520,24 @@ function VideoSettingsSection({
                         : "변경사항 저장"}
                 </button>
             </div>
+
+            <VideoStylePresets
+                currentValues={titleStyle && subtitleStyle
+                    ? {titleFont, subtitleFont, titleStyle, subtitleStyle}
+                    : null}
+                hasChanges={hasChanges}
+                disabled={disabled || isSaving}
+                fonts={fonts}
+                fontsReady={!isLoading && !isLoadFailed}
+                onLoad={(preset) => {
+                    setTitleFont(preset.titleFont);
+                    setSubtitleFont(preset.subtitleFont);
+                    setTitleStyleDraft(toVideoStyleDraft(preset.titleStyle));
+                    setSubtitleStyleDraft(toVideoStyleDraft(preset.subtitleStyle));
+                    setSavedMessage(null);
+                    setErrorMessage(null);
+                }}
+            />
 
             <div className="settings-video-layout">
                 <div className="settings-video-controls">
