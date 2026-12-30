@@ -655,6 +655,19 @@ function VideoSettingsSection({
                         titleFontName={titleFont}
                         subtitleFontName={subtitleFont}
                         hasInvalidFields={titleStyle === null || subtitleStyle === null}
+                        disabled={isDisabled}
+                        onPositionChange={(target, positionY) => {
+                            const setDraft = target === "title"
+                                ? setTitleStyleDraft
+                                : setSubtitleStyleDraft;
+
+                            setDraft((previous) => ({
+                                ...previous,
+                                positionY: String(positionY),
+                            }));
+                            setSavedMessage(null);
+                            setErrorMessage(null);
+                        }}
                     />
                 </aside>
             </div>
