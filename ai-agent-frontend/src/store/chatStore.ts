@@ -116,6 +116,7 @@ interface ChatStore {
         roomId: string,
         messageId: string,
         sources: ChatSource[],
+        persisted?: boolean,
     ) => void;
 
     replaceMessages: (
@@ -682,6 +683,7 @@ export const useChatStore = create<ChatStore>((
         roomId,
         messageId,
         sources,
+        persisted = false,
     ) => {
         set((state) => ({
             rooms: state.rooms.map((room) => {
@@ -699,6 +701,7 @@ export const useChatStore = create<ChatStore>((
                         return {
                             ...message,
                             sources,
+                            sourcesPersisted: persisted,
                         };
                     }),
                 };

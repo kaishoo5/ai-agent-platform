@@ -92,16 +92,7 @@ public class FilePromptBuilder {
                         FINAL_TOP_K
                 );
 
-        List<ChatSource> sources =
-                searchedChunks.stream()
-                        .map(result ->
-                                createChatSource(
-                                        result,
-                                        chatFileMap
-                                )
-                        )
-                        .filter(Objects::nonNull)
-                        .toList();
+        Set<String> includedChunkIds = new HashSet<>();
 
         Map<String, List<RetrievedChunk>> searchedChunkMap =
                 searchedChunks.stream()
@@ -146,6 +137,7 @@ public class FilePromptBuilder {
                     fileSearchedChunks.isEmpty();
 
             String searchedContent;
+            List<String> renderedChunks = List.of();
 
             if (searchResultEmpty) {
                 searchedContent =
@@ -154,19 +146,10 @@ public class FilePromptBuilder {
                         첨부파일에 없는 내용을 추측해서 답변하지 마세요.
                         """;
             } else {
-                searchedContent =
-                        fileSearchedChunks.stream()
-                                .map(result ->
-                                        buildRetrievedChunkContent(
-                                                chatFile,
-                                                result
-                                        )
-                                )
-                                .collect(
-                                        Collectors.joining(
-                                                "\n\n"
-                                        )
-                                );
+                renderedChunks = fileSearchedChunks.stream()
+                        .map(result -> buildRetrievedChunkContent(chatFile, result))
+                        .toList();
+                searchedContent = String.join("\n\n", renderedChunks);
             }
 
             log.info(
@@ -193,14 +176,21 @@ public class FilePromptBuilder {
                 break;
             }
 
-            String limitedContent =
-                    limitContent(
-                            searchedContent,
-                            Math.min(
-                                    MAX_FILE_CONTENT_LENGTH,
-                                    remainingLength
-                            )
-                    );
+            int contentLimit = Math.min(MAX_FILE_CONTENT_LENGTH, remainingLength);
+            String limitedContent = limitContent(searchedContent, contentLimit);
+
+            // Only cite chunks whose actual text (not just the metadata header)
+            // was included before the existing prompt truncation boundary.
+            int offset = 0;
+            for (int chunkIndex = 0; chunkIndex < renderedChunks.size(); chunkIndex++) {
+                RetrievedChunk result = fileSearchedChunks.get(chunkIndex);
+                String rendered = renderedChunks.get(chunkIndex);
+                int textStart = offset + rendered.length() - result.chunk().getContent().length() - 1;
+                if (textStart < contentLimit && !result.chunk().getContent().isEmpty()) {
+                    includedChunkIds.add(result.chunk().getId());
+                }
+                offset += rendered.length() + 2;
+            }
 
             totalContentLength +=
                     limitedContent.length();
@@ -251,6 +241,12 @@ public class FilePromptBuilder {
 
         prompt.append(userQuestion);
 
+        List<ChatSource> sources = searchedChunks.stream()
+                .filter(result -> includedChunkIds.contains(result.chunk().getId()))
+                .map(result -> createChatSource(result, chatFileMap))
+                .filter(Objects::nonNull)
+                .toList();
+
         return new FilePromptResult(
                 prompt.toString(),
                 sources
@@ -283,7 +279,8 @@ public class FilePromptBuilder {
                 chatFile.getExtension(),
                 result.chunk().getChunkIndex(),
                 result.chunk().getStartMillis(),
-                result.chunk().getEndMillis()
+                result.chunk().getEndMillis(),
+                result.chunk().getId()
         );
     }
 

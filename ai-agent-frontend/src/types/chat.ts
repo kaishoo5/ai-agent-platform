@@ -26,6 +26,23 @@ export interface ChatSource {
     chunkIndex: number;
     startMillis: number | null;
     endMillis: number | null;
+    chunkId?: string | null;
+}
+
+export interface SourcePreview {
+    fileId: string;
+    fileName: string;
+    extension: string;
+    originalChunkIndex: number;
+    chunkIndex: number;
+    content: string;
+    pageNumber: number | null;
+    previousChunkIndex: number | null;
+    nextChunkIndex: number | null;
+    video: boolean;
+    startMillis: number | null;
+    endMillis: number | null;
+    videoPlayable: boolean;
 }
 
 export interface GeneratedFile {
@@ -44,6 +61,7 @@ export interface ChatMessage {
     content: string;
     videoResult: VideoSummaryResult[];
     sources: ChatSource[];
+    sourcesPersisted?: boolean;
     generatedFiles: GeneratedFile[];
     createdAt: string;
 }

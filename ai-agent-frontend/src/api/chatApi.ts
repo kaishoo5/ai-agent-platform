@@ -10,6 +10,7 @@ import type {
     ChatSearchPage,
     ChatRoomTitleUpdateRequest,
     ChatSource,
+    SourcePreview,
     GeneratedFile,
     VideoSummaryResult
 } from "../types/chat";
@@ -107,6 +108,20 @@ function parseSources(
     }
 }
 
+export async function getSourcePreview(
+    roomId: string,
+    messageId: string,
+    sourceIndex: number,
+    chunkIndex: number | null,
+    signal: AbortSignal,
+): Promise<SourcePreview> {
+    const response = await chatApi.get<SourcePreview>(
+        `/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}/sources/${sourceIndex}`,
+        {params: chunkIndex === null ? {} : {chunkIndex}, signal, timeout: 15000},
+    );
+    return response.data;
+}
+
 export async function getChatRoom(roomId: string, signal?: AbortSignal): Promise<ChatRoomResponse> {
     const response = await chatApi.get<ChatRoomResponse>(
         `/rooms/${encodeURIComponent(roomId)}`,
@@ -193,6 +208,7 @@ export async function getChatRoomMessages(
         sources: parseSources(
             message.sourceResult,
         ),
+        sourcesPersisted: true,
         generatedFiles: message.generatedFiles ?? [],
         createdAt: message.createdAt,
     }));
@@ -224,6 +240,7 @@ export async function editChatMessage(
         sources: parseSources(
             message.sourceResult,
         ),
+        sourcesPersisted: true,
         generatedFiles: message.generatedFiles ?? [],
         createdAt: message.createdAt,
     }));
