@@ -154,9 +154,11 @@ public class ToolCallingExecutor {
         boolean presetLookupOnly = originalTools.size() == 1
                 && VIDEO_STYLE_PRESET_LOOKUP_TOOL_NAME.equals(originalTools.getFirst().name());
 
+        boolean namedPresetRequested = ChatModelRequestFactory.requiresNamedVideoPreset(request);
+
         boolean namedPresetGeneration = originalTools.size() == 1
                 && VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(originalTools.getFirst().name())
-                && ChatModelRequestFactory.requiresNamedVideoPreset(request);
+                && namedPresetRequested;
 
         ChatModelRequest currentRequest =
                 appendAttachmentCodeGroundingInstruction(
@@ -238,7 +240,13 @@ public class ToolCallingExecutor {
                 );
             }
 
-            if (namedPresetGeneration && !hasExplicitPresetCall(request, response)) {
+            boolean presetCallPresent = response.toolCalls().stream().anyMatch(call ->
+                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name())
+                            && call.arguments().get("presetName") != null
+            );
+
+            if ((namedPresetGeneration || presetCallPresent)
+                    && (!namedPresetRequested || !hasExplicitPresetCall(request, response))) {
 
                 // 프리셋 이름을 누락하거나 현재 사용자 요청에 없는 이름으로 바꿔 생성하지 않는다.
                 return chatStreamingExecutor.executeCompletedResponse(

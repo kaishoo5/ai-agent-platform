@@ -172,6 +172,26 @@ class VideoPresetToolCallingExecutorTest {
         verifyNoInteractions(processor);
     }
 
+    @Test
+    void 기본_설정_생성_요청에_모델이_임의로_프리셋을_추가하면_실행하지_않는다() {
+
+        ChatMessageRequest message = new ChatMessageRequest();
+        message.setRole("user");
+        message.setContent("기본 설정으로 쇼츠 만들어줘");
+        when(request.getMessages()).thenReturn(List.of(message));
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(new ChatModelToolCall(SHORTS_GENERATE, Map.of("presetName", "예능")))));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE), List.of(), List.of(), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request),
+                eq("지정한 프리셋 또는 변경할 폰트 이름을 확인하지 못했습니다. 정확한 이름을 지정해 다시 요청해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verifyNoInteractions(processor);
+    }
+
     private ChatModelRequest modelRequest(String toolName) {
 
         return new ChatModelRequest(ChatModelType.TEXT, List.of(),
