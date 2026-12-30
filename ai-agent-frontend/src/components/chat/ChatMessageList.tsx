@@ -47,6 +47,10 @@ function ChatMessageList() {
         (state) => state.activeRoomId,
     );
 
+    const searchTarget = useChatStore(state => state.searchTarget);
+    const clearSearchTarget = useChatStore(state => state.clearSearchTarget);
+    const handledSearchToken = useRef<number | null>(null);
+
     const isGenerating = useChatStore(
         (state) => state.isGenerating,
     );
@@ -154,6 +158,29 @@ function ChatMessageList() {
         previousRoomIdRef.current =
             activeRoomId;
 
+        if (searchTarget?.roomId === activeRoomId) {
+            if (handledSearchToken.current !== searchTarget.token) {
+                const target = document.getElementById(`chat-message-${searchTarget.messageId}`);
+                if (target && messageListRef.current?.contains(target)) {
+                    handledSearchToken.current = searchTarget.token;
+                    target.scrollIntoView({block: "center", behavior: "auto"});
+                    window.setTimeout(() => clearSearchTarget(searchTarget.token), 2400);
+                } else if (!isActiveRoomGenerating) {
+                    // Target was deleted/regenerated while navigating; never keep a stale scroll lock.
+                    window.setTimeout(() => clearSearchTarget(searchTarget.token), 0);
+                }
+            }
+            return;
+        }
+
+        // Clearing the temporary highlight must not itself jump to the latest message.
+        if (handledSearchToken.current !== null) {
+            handledSearchToken.current = null;
+            if (!roomChanged) {
+                return;
+            }
+        }
+
         if (
             roomChanged
             || isNearBottom
@@ -168,6 +195,9 @@ function ChatMessageList() {
         activeRoomId,
         messages,
         isNearBottom,
+        isActiveRoomGenerating,
+        searchTarget,
+        clearSearchTarget,
     ]);
 
     const updateScrollPosition = (): void => {
@@ -222,6 +252,9 @@ function ChatMessageList() {
     ]);
 
     const handleScrollToBottom = (): void => {
+        if (searchTarget) {
+            clearSearchTarget(searchTarget.token);
+        }
         messageEndRef.current?.scrollIntoView({
             behavior: "smooth",
         });
@@ -400,9 +433,9 @@ function ChatMessageList() {
 
             await refreshRooms();
 
-            await setActiveRoom(
-                activeRoomId,
-            );
+            if (useChatStore.getState().activeRoomId === activeRoomId) {
+                await setActiveRoom(activeRoomId);
+            }
         } catch (error) {
             if (
                 error instanceof DOMException
@@ -575,20 +608,21 @@ function ChatMessageList() {
                 true,
             );
 
+            await refreshMessages(targetRoomId);
             await refreshRooms();
 
-            await setActiveRoom(
-                targetRoomId,
-            );
+            if (useChatStore.getState().activeRoomId === targetRoomId) {
+                await setActiveRoom(targetRoomId);
+            }
         } catch (error) {
             console.error(
                 "사용자 메시지 수정 후 재생성 중 오류가 발생했습니다.",
                 error,
             );
 
-            await setActiveRoom(
-                targetRoomId,
-            );
+            if (useChatStore.getState().activeRoomId === targetRoomId) {
+                await setActiveRoom(targetRoomId);
+            }
 
             throw error;
         } finally {
@@ -663,6 +697,7 @@ function ChatMessageList() {
                         <ChatMessageItem
                             key={message.id}
                             message={message}
+                            isSearchHit={searchTarget?.roomId === activeRoomId && searchTarget.messageId === message.id}
                             isLastAssistant={
                                 message.id
                                 === lastAssistantMessage?.id
