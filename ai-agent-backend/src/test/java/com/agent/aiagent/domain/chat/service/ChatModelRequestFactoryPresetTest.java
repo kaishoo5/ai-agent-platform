@@ -339,11 +339,14 @@ class ChatModelRequestFactoryPresetTest {
         for (String question : List.of(
                 "쇼츠 만들어줘", "이 영상에서 재밌는 장면 3개 뽑아서 쇼츠 만들어줘",
                 "쇼츠 뽑아줘", "요약 영상 말고 쇼츠 만들어줘",
-                "제목 폰트를 Arial Bold로 변경해서 쇼츠 만들어줘"
+                "제목 폰트를 Arial Bold로 변경해서 쇼츠 만들어줘",
+                "이 영상으로 쇼츠 한 개 만들어줄래?", "GIF 합성해서 쇼츠 만들어줘"
         )) {
             ChatRequest request = selectedRequest(question);
             ChatModelRequest result = factory.create(request);
             assertThat(result.tools()).extracting(ChatModelTool::name).containsExactly("video_shorts_generate");
+            assertThat(factory.create(request(question)).tools()).extracting(ChatModelTool::name)
+                    .as(question).containsExactly("video_shorts_generate");
             assertThat(systemPrompt(result)).contains("채팅 화면에서 선택한 프리셋은 서버가 적용")
                     .doesNotContain("selected-id");
             assertThat(request.getMessages().getFirst().getContent()).isEqualTo(question);
@@ -363,7 +366,9 @@ class ChatModelRequestFactoryPresetTest {
         for (String ordinary : List.of(
                 "안녕하세요", "요약 영상 만들어줘", "드라마 요약 영상 만들어줘",
                 "기존 쇼츠 제목 폰트를 바꿔줘", "쇼츠 말고 요약 영상 만들어줘", "GIF 만들어줘",
-                "쇼츠 제목 만들어줘", "쇼츠 만드는 방법 알려줘"
+                "쇼츠 제목 만들어줘", "쇼츠 만드는 방법 알려줘",
+                "이 쇼츠를 GIF로 만들어줘", "쇼츠용 썸네일 만들어줘",
+                "쇼츠에 쓸 제목 3개 만들어줘", "쇼츠를 위한 대본 만들어줘"
         )) {
             ChatRequest request = selectedRequest(ordinary);
             ChatModelRequest baseline = factory.create(request(ordinary));
@@ -375,6 +380,49 @@ class ChatModelRequestFactoryPresetTest {
         }
 
         verifyNoInteractions(presetService);
+    }
+
+    @Test
+    void 쇼츠를_언급한_다른_결과물은_영상이_첨부되어도_쇼츠_전용_경로로_강제하지_않는다() {
+        when(attachmentFactory.create(any())).thenReturn(new ChatAttachmentContext(List.of("video-id"), List.of()));
+        ChatFile video = mock(ChatFile.class);
+        when(video.getExtension()).thenReturn("mp4");
+        when(fileRepository.findByIdAndRoomId("video-id", "room")).thenReturn(Optional.of(video));
+
+        for (String question : List.of(
+                "이 쇼츠를 GIF로 만들어줘",
+                "쇼츠용 썸네일 만들어줘",
+                "쇼츠에 쓸 제목 3개 만들어줘",
+                "쇼츠를 위한 대본 만들어줘"
+        )) {
+            for (ChatRequest request : List.of(request(question), selectedRequest(question))) {
+                ChatModelRequest result = factory.create(request);
+                assertThat(result.tools()).extracting(ChatModelTool::name)
+                        .as(question).contains("video_font_list", "video_summary_generate");
+                assertThat(systemPrompt(result))
+                        .doesNotContain("채팅 화면에서 선택한 프리셋은 서버가 적용");
+            }
+        }
+    }
+
+    @Test
+    void 선택한_프리셋은_영상과_GIF가_첨부된_신규_쇼츠_오버레이_경로를_유지한다() {
+        when(attachmentFactory.create(any()))
+                .thenReturn(new ChatAttachmentContext(List.of("video-id", "gif-id"), List.of()));
+        ChatFile video = mock(ChatFile.class);
+        when(video.getExtension()).thenReturn("mp4");
+        ChatFile gif = mock(ChatFile.class);
+        when(gif.getExtension()).thenReturn("gif");
+        when(fileRepository.findByIdAndRoomId("video-id", "room")).thenReturn(Optional.of(video));
+        when(fileRepository.findByIdAndRoomId("gif-id", "room")).thenReturn(Optional.of(gif));
+
+        String question = "GIF 합성해서 쇼츠 만들어줘";
+        ChatModelRequest baseline = factory.create(request(question));
+        ChatModelRequest selected = factory.create(selectedRequest(question));
+
+        assertThat(baseline.tools()).extracting(ChatModelTool::name).containsExactly("video_shorts_generate");
+        assertThat(selected.tools()).extracting(ChatModelTool::name).containsExactly("video_shorts_generate");
+        assertThat(systemPrompt(selected)).contains("gifFileId", "채팅 화면에서 선택한 프리셋은 서버가 적용");
     }
 
     @Test

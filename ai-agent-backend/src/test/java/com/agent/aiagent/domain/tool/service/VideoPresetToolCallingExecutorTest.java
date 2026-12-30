@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
@@ -636,6 +637,8 @@ class VideoPresetToolCallingExecutorTest {
     private static Stream<Arguments> selectedPresetCalls() {
         return Stream.of(
                 Arguments.of("쇼츠 만들어줘", Map.of("fileId", "video"), "selected-id"),
+                Arguments.of("이 영상으로 쇼츠 한 개 만들어줄래?",
+                        Map.of("fileId", "video", "count", 1), "selected-id"),
                 Arguments.of("이 영상에서 재밌는 장면 3개 뽑아서 쇼츠 만들어줘",
                         Map.of("fileId", "video", "count", 3), "selected-id"),
                 Arguments.of("요약 영상 말고 쇼츠 뽑아줘", Map.of("fileId", "video"), "selected-id"),
@@ -703,6 +706,47 @@ class VideoPresetToolCallingExecutorTest {
                 eq(List.of()), eq(List.of())
         );
         verify(provider).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "이 쇼츠를 GIF로 만들어줘",
+            "쇼츠용 썸네일 만들어줘",
+            "쇼츠에 쓸 제목 3개 만들어줘",
+            "쇼츠를 위한 대본 만들어줘"
+    })
+    void 비쇼츠_요청에서_잘못_제안된_생성_도구는_원본_영상이_있어도_실행하지_않는다(String question) {
+        userMessage(question);
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(shorts(Map.of("fileId", "video")))));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE, "video_summary_generate"),
+                List.of(), List.of("video"), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("새 쇼츠를 생성하려는 요청인지 확인해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verify(provider).chatOnce(any());
+        verifyNoInteractions(processor, presetService);
+    }
+
+    @Test
+    void 실제_라우팅이_쇼츠가_아니면_선택_ID로_잘못된_쇼츠_호출을_허용하지_않는다() {
+        userMessage("이 영상으로 쇼츠 한 개 만들어줄래?");
+        when(request.getVideoStylePresetId()).thenReturn("selected-id");
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(shorts(Map.of("fileId", "video")))));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE, "video_summary_generate"),
+                List.of(), List.of("video"), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request), eq("새 쇼츠를 생성하려는 요청인지 확인해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
         verifyNoInteractions(processor, presetService);
     }
 

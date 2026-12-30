@@ -153,7 +153,6 @@ public class ToolCallingExecutor {
                 intent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
                         || intent.kind() == VideoPresetIntent.Kind.LOOKUP_DETAIL;
 
-        String selectedPresetId = VideoPresetIntent.selectedPresetId(request, intent);
         boolean hasComposerSelection = request.getVideoStylePresetId() != null
                 && !request.getVideoStylePresetId().isBlank();
 
@@ -181,7 +180,13 @@ public class ToolCallingExecutor {
         List<ChatModelTool> originalTools =
                 chatModelRequest.tools();
 
-        if ((namedPresetGeneration || defaultPresetGeneration || selectedPresetId != null)
+        boolean shortsRoute = originalTools.size() == 1
+                && VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(originalTools.getFirst().name());
+        String selectedPresetId = shortsRoute
+                ? VideoPresetIntent.selectedPresetId(request, intent) : null;
+
+        if ((namedPresetGeneration || defaultPresetGeneration
+                || VideoPresetIntent.requestsNewShorts(question))
                 && originalTools.stream().noneMatch(tool ->
                         VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(tool.name()))) {
             return chatStreamingExecutor.executeCompletedResponse(
@@ -332,9 +337,10 @@ public class ToolCallingExecutor {
             );
 
             boolean selectedPresetCall = selectedPresetId != null && hasSingleShortsCall(response);
+            boolean shortsCallPresent = response.toolCalls().stream().anyMatch(call ->
+                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name()));
             if (hasComposerSelection && selectedPresetId == null && intent.kind() == VideoPresetIntent.Kind.OTHER
-                    && response.toolCalls().stream().anyMatch(call ->
-                    VIDEO_SHORTS_GENERATE_TOOL_NAME.equals(call.name()))) {
+                    && shortsCallPresent) {
                 // Selecting a preset does not authorize a shorts generation.
                 // A model call may not turn an unrelated/unclear request into encoding.
                 return chatStreamingExecutor.executeCompletedResponse(

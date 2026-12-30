@@ -52,10 +52,14 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             "^(?<name>" + NAME + ")\\s*" + MARKER + "(?:을|를|은|는)?\\s*(?:(?:적용|사용)하지\\s*(?:말고|않고)|말고|대신)\\s+(?<rest>.+)$"
     );
 
+    private static final String GENERATION_REQUEST =
+            "(?:만들(?:어\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|자)"
+                    + "|(?:생성|제작)(?:해\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|하자)"
+                    + "|뽑(?:아\\s*(?:줘|주세요|주라|주십시오|줄래|주실래)?|자)"
+                    + "|(?:create|generate)(?:\\s+it)?)";
+
     private static final Pattern GENERATE_END = compile(
-            "^.+?(?:만들(?:어\\s*(?:줘|주세요|주라|주십시오)?|자)|생성(?:해\\s*(?:줘|주세요|주라|주십시오)?|하자)"
-                    + "|뽑(?:아\\s*(?:줘|주세요|주라|주십시오)?|자)|제작(?:해\\s*(?:줘|주세요|주라|주십시오)?|하자)|(?:create|generate)(?:\\s+it)?)"
-                    + "\\s*[.!?요]*$"
+            "^.+?" + GENERATION_REQUEST + "\\s*[.!?요]*$"
     );
 
     private static final String DEFAULT_STYLE =
@@ -128,8 +132,21 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             "(?:쇼츠|shorts|short-form)"
     );
 
+    // Evidence of the requested output, not just a mention of the word 쇼츠.
+    // A direct output phrase can include a count or an object/result particle.
+    // Other wording is left to normal Tool Calling; it is not authorization
+    // to encode a new video merely because the composer has a preset selected.
+    private static final String SHORTS_COUNT =
+            "(?:\\d+|한|두|세|네|몇|하나|둘|셋|넷|여러)\\s*(?:개|편)?";
+
     private static final Pattern SHORTS_OUTPUT = compile(
-            "(?:쇼츠|shorts|short-form)(?!\\s*(?:제목|자막|썸네일|대본|설명|문구|아이디어|방법|목록|프리셋))"
+            "(?<![\\p{L}\\p{N}])(?:쇼츠(?:\\s*영상)?|shorts|short-form)(?:을|를|로|으로)?\\s*"
+                    + "(?:" + SHORTS_COUNT + "\\s*)?(?:를|을)?\\s*"
+                    + GENERATION_REQUEST + "\\s*[.!?요]*$"
+    );
+
+    private static final Pattern ENGLISH_SHORTS_OUTPUT = compile(
+            "\\b(?:create|generate)\\s+(?:(?:a|an|\\d+)\\s+)?(?:shorts|short-form video)\\s*[.!?]*$"
     );
 
     private static final Pattern EXISTING_SHORTS = compile(
@@ -298,7 +315,7 @@ public record VideoPresetIntent(Kind kind, String presetName) {
         String withoutNoPreset = EXPLICIT_NO_PRESET.matcher(unquoted).replaceAll(" ");
         boolean explicitDefault = !containsMarker(unquoted)
                 && EXPLICIT_DEFAULT_STYLE.matcher(unquoted).find()
-                && isExplicitNewShorts(unquoted);
+                && isExplicitNewShorts(EXPLICIT_DEFAULT_STYLE.matcher(unquoted).replaceAll(" "));
         boolean explicitNoPreset = !withoutNoPreset.equals(unquoted)
                 && !containsMarker(withoutNoPreset)
                 && isExplicitNewShorts(withoutNoPreset);
@@ -346,22 +363,24 @@ public record VideoPresetIntent(Kind kind, String presetName) {
             return null;
         }
 
-        OutputSelection output = outputSelection(latestQuestion(request));
-        if (output.ambiguous() || (output.contrasted()
-                && !"video_shorts_generate".equals(output.toolName()))) {
-            return null;
-        }
+        return requestsNewShorts(latestQuestion(request)) ? request.getVideoStylePresetId().strip() : null;
+    }
 
-        String question = output.question();
-        return isExplicitNewShorts(question) ? request.getVideoStylePresetId().strip() : null;
+    /**
+     * Shared eligibility for the normal router and the execution guard.
+     * Selection metadata must never participate in choosing a Tool.
+     */
+    public static boolean requestsNewShorts(String rawQuestion) {
+        OutputSelection output = outputSelection(rawQuestion);
+        return !output.ambiguous()
+                && (!output.contrasted() || "video_shorts_generate".equals(output.toolName()))
+                && isExplicitNewShorts(output.question());
     }
 
     private static boolean isExplicitNewShorts(String question) {
         String body = maskQuoted(question);
-        return SHORTS_OUTPUT.matcher(body).find()
-                && !SUMMARY_TARGET.matcher(body).find()
-                && isGeneration(body)
-                && !EXISTING_SHORTS.matcher(body).find();
+        return !EXISTING_SHORTS.matcher(body).find()
+                && (SHORTS_OUTPUT.matcher(body).find() || ENGLISH_SHORTS_OUTPUT.matcher(body).find());
     }
 
     private static boolean isGeneration(String body) {
