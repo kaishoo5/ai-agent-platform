@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.awt.Font;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -67,6 +68,37 @@ public class VideoFontService {
         );
 
         return result;
+    }
+
+    public Optional<Path> findPreviewFontFile(String fontId) {
+
+        if (fontId == null) {
+            return Optional.empty();
+        }
+
+        try {
+
+            if (!UUID.fromString(fontId).toString().equals(fontId)) {
+                return Optional.empty();
+            }
+
+        } catch (IllegalArgumentException exception) {
+
+            return Optional.empty();
+        }
+
+        try {
+
+            return listFonts().stream()
+                    .filter(font -> font.id().equals(fontId))
+                    .findFirst()
+                    .flatMap(font -> fontProvider.resolvePreviewFile(font.path()));
+
+        } catch (IllegalStateException | UncheckedIOException | SecurityException exception) {
+
+            log.warn("미리보기 폰트 파일을 조회하지 못했습니다.");
+            return Optional.empty();
+        }
     }
 
     public Optional<VideoFont> findFont(String name) {

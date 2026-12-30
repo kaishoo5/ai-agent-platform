@@ -694,6 +694,67 @@
    VIDEO CONFIGURATION
    ========================================================= */
 
+/* 설정 화면의 실제 사용 가능 너비에 맞춰 미리보기 위치를 결정한다. */
+.settings-video-configuration {
+    container-name: video-configuration;
+    container-type: inline-size;
+}
+
+.settings-video-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+        "preview"
+        "controls";
+    gap: 20px;
+    align-items: start;
+}
+
+.settings-video-controls {
+    grid-area: controls;
+    min-width: 0;
+}
+
+.settings-video-preview-column {
+    grid-area: preview;
+    justify-self: center;
+    width: 100%;
+    max-width: 360px;
+    min-width: 0;
+}
+
+.settings-video-configuration > .settings-section-heading > .settings-save-button,
+.settings-video-controls .settings-section-heading > .settings-save-button {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+@container video-configuration (max-width: 500px) {
+    .settings-video-configuration > .settings-section-heading,
+    .settings-video-controls .settings-section-heading,
+    .settings-video-controls .settings-video-footer {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+}
+
+@container video-configuration (min-width: 700px) {
+    .settings-video-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+        grid-template-areas: "controls preview";
+        gap: 24px;
+    }
+
+    .settings-video-preview-column {
+        position: sticky;
+        top: 16px;
+        justify-self: stretch;
+        max-width: none;
+        max-height: calc(100dvh - 32px);
+        overflow-y: auto;
+    }
+}
+
 .settings-video-title-style {
     margin-top: 24px;
 }

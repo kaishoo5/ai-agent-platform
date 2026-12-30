@@ -1,0 +1,121 @@
+.video-style-preview {
+    min-width: 0;
+    display: grid;
+    gap: 8px;
+    align-content: start;
+    padding: 14px;
+    border: 1px solid #292e37;
+    border-radius: 9px;
+    background: #0d0f13;
+}
+
+.video-style-preview-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.video-style-preview-heading h3,
+.video-style-preview-heading p,
+.video-style-preview-font-status,
+.video-style-preview-note,
+.video-style-preview-warning {
+    margin: 0;
+}
+
+.video-style-preview .video-style-preview-heading h3 {
+    color: #edf0f4;
+    font-size: 13px;
+}
+
+.video-style-preview-heading p,
+.video-style-preview-font-status,
+.video-style-preview-note {
+    color: #a5adbb;
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+.video-style-preview-stage {
+    position: relative;
+    container-type: inline-size;
+    aspect-ratio: 9 / 16;
+    width: 100%;
+    max-width: 360px;
+    margin: 0 auto;
+    overflow: hidden;
+    border-radius: 5px;
+    background: linear-gradient(160deg, #343d4e 0%, #242b38 52%, #161a22 100%);
+}
+
+.video-style-preview-title-strip {
+    position: absolute;
+    inset-inline: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    z-index: 2;
+}
+
+.video-style-preview-title {
+    width: 100%;
+    text-align: center;
+    paint-order: stroke fill;
+}
+
+.video-style-preview-title > span {
+    display: block;
+    white-space: nowrap;
+}
+
+.video-style-preview-subtitle {
+    position: absolute;
+    left: 50%;
+    transform: translate(-50%, -100%);
+    max-width: calc(910 * 100cqw / 1080);
+    width: max-content;
+    box-sizing: border-box;
+    line-height: 1.15;
+    paint-order: stroke fill;
+    text-align: center;
+    z-index: 1;
+}
+
+.video-style-preview-subtitle-line {
+    white-space: nowrap;
+}
+
+.video-style-preview-field {
+    display: grid;
+    gap: 6px;
+    color: #a5adbb;
+    font-size: 11px;
+}
+
+.video-style-preview-field input {
+    min-width: 0;
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    box-sizing: border-box;
+    border: 1px solid #343a45;
+    border-radius: 7px;
+    outline: none;
+    color: #edf0f4;
+    background: #15181e;
+    font-size: 12px;
+}
+
+.video-style-preview-field input:focus {
+    border-color: #566171;
+    box-shadow: 0 0 0 2px rgba(86, 97, 113, 0.14);
+}
+
+.video-style-preview-warning {
+    color: #e3949d;
+    font-size: 11px;
+    line-height: 1.5;
+}

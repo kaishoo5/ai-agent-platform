@@ -13,6 +13,8 @@ import type {
     VideoSubtitleStyle,
 } from "../../types/settings";
 
+import VideoStylePreview from "./VideoStylePreview.tsx";
+
 interface VideoSettingsSectionProps {
     settings: RuntimeSettings;
     disabled: boolean;
@@ -108,6 +110,22 @@ function parseVideoStyle(
         backgroundColor: draft.backgroundColor.toUpperCase(),
         backgroundOpacity: Number(draft.backgroundOpacity),
     };
+}
+
+function resolvePreviewStyle(
+    draft: VideoStyleDraft,
+    fields: VideoStyleField[],
+    savedStyle: VideoTitleStyle,
+): VideoTitleStyle {
+    const previewDraft = toVideoStyleDraft(savedStyle);
+
+    for (const field of fields) {
+        if (isValidVideoStyleField(field, draft[field.key])) {
+            previewDraft[field.key] = draft[field.key];
+        }
+    }
+
+    return parseVideoStyle(previewDraft, fields) ?? savedStyle;
 }
 
 function equalVideoStyles(
@@ -257,6 +275,26 @@ function VideoSettingsSection({
 
     const subtitleStyle =
         parseVideoStyle(subtitleStyleDraft, SUBTITLE_STYLE_FIELDS);
+
+    const previewTitleStyle =
+        titleStyle ?? resolvePreviewStyle(
+            titleStyleDraft,
+            TITLE_STYLE_FIELDS,
+            settings.titleStyle,
+        );
+
+    const previewSubtitleStyle =
+        subtitleStyle ?? resolvePreviewStyle(
+            subtitleStyleDraft,
+            SUBTITLE_STYLE_FIELDS,
+            settings.subtitleStyle,
+        );
+
+    const previewTitleFont =
+        fonts.find((font) => font.postScriptName === titleFont) ?? null;
+
+    const previewSubtitleFont =
+        fonts.find((font) => font.postScriptName === subtitleFont) ?? null;
 
     const hasChanges =
         titleFont !== (settings.titleFont ?? "")
@@ -452,7 +490,7 @@ function VideoSettingsSection({
     );
 
     return (
-        <section className="settings-section">
+        <section className="settings-section settings-video-configuration">
             <div className="settings-section-heading">
                 <div>
                     <h3>
@@ -482,128 +520,144 @@ function VideoSettingsSection({
                 </button>
             </div>
 
-            <div className="settings-video-toolbar">
-                <input
-                    type="search"
-                    placeholder="폰트 이름 검색..."
-                    aria-label="영상 폰트 검색"
-                    value={keyword}
-                    disabled={isDisabled}
-                    onChange={(event) => {
-                        setKeyword(event.target.value);
-                    }}
-                />
+            <div className="settings-video-layout">
+                <div className="settings-video-controls">
+                    <div className="settings-video-toolbar">
+                        <input
+                            type="search"
+                            placeholder="폰트 이름 검색..."
+                            aria-label="영상 폰트 검색"
+                            value={keyword}
+                            disabled={isDisabled}
+                            onChange={(event) => {
+                                setKeyword(event.target.value);
+                            }}
+                        />
 
-                <span>
-                    {isLoading
-                        ? "폰트 조회 중..."
-                        : `${filteredFonts.length} / ${fonts.length}개 폰트`}
-                </span>
-            </div>
+                        <span>
+                            {isLoading
+                                ? "폰트 조회 중..."
+                                : `${filteredFonts.length} / ${fonts.length}개 폰트`}
+                        </span>
+                    </div>
 
-            <div className="settings-model-form">
-                <label className="settings-model-field">
-                    <span>
-                        Title font
-                    </span>
+                    <div className="settings-model-form">
+                        <label className="settings-model-field">
+                            <span>
+                                Title font
+                            </span>
 
-                    <select
-                        value={titleFont}
-                        disabled={isDisabled}
-                        onChange={(event) => {
-                            setTitleFont(
-                                event.target.value,
-                            );
+                            <select
+                                value={titleFont}
+                                disabled={isDisabled}
+                                onChange={(event) => {
+                                    setTitleFont(
+                                        event.target.value,
+                                    );
 
-                            setSavedMessage(null);
-                            setErrorMessage(null);
-                        }}
-                    >
-                        {renderFontOptions(titleFont)}
-                    </select>
-                </label>
+                                    setSavedMessage(null);
+                                    setErrorMessage(null);
+                                }}
+                            >
+                                {renderFontOptions(titleFont)}
+                            </select>
+                        </label>
 
-                <label className="settings-model-field">
-                    <span>
-                        Subtitle font
-                    </span>
+                        <label className="settings-model-field">
+                            <span>
+                                Subtitle font
+                            </span>
 
-                    <select
-                        value={subtitleFont}
-                        disabled={isDisabled}
-                        onChange={(event) => {
-                            setSubtitleFont(
-                                event.target.value,
-                            );
+                            <select
+                                value={subtitleFont}
+                                disabled={isDisabled}
+                                onChange={(event) => {
+                                    setSubtitleFont(
+                                        event.target.value,
+                                    );
 
-                            setSavedMessage(null);
-                            setErrorMessage(null);
-                        }}
-                    >
-                        {renderFontOptions(subtitleFont)}
-                    </select>
-                </label>
-            </div>
+                                    setSavedMessage(null);
+                                    setErrorMessage(null);
+                                }}
+                            >
+                                {renderFontOptions(subtitleFont)}
+                            </select>
+                        </label>
+                    </div>
 
-            <div className="settings-video-footer">
-                <span>
-                    별도로 폰트를 지정하지 않은 영상 생성 요청에
-                    사용할 기본 설정입니다.
-                </span>
+                    <div className="settings-video-footer">
+                        <span>
+                            별도로 폰트를 지정하지 않은 영상 생성 요청에
+                            사용할 기본 설정입니다.
+                        </span>
 
-                <button
-                    type="button"
-                    className="settings-save-button"
-                    disabled={
-                        isDisabled
-                        || (!titleFont && !subtitleFont)
-                    }
-                    onClick={() => {
-                        setTitleFont("");
-                        setSubtitleFont("");
-                        setSavedMessage(null);
-                        setErrorMessage(null);
-                    }}
-                >
-                    폰트 기본값 복원
-                </button>
-            </div>
+                        <button
+                            type="button"
+                            className="settings-save-button"
+                            disabled={
+                                isDisabled
+                                || (!titleFont && !subtitleFont)
+                            }
+                            onClick={() => {
+                                setTitleFont("");
+                                setSubtitleFont("");
+                                setSavedMessage(null);
+                                setErrorMessage(null);
+                            }}
+                        >
+                            폰트 기본값 복원
+                        </button>
+                    </div>
 
-            {renderStyleSection(
-                "Title Style",
-                "영상 제목에 사용할 기본 스타일입니다.",
-                "제목 스타일 기본값 복원",
-                TITLE_STYLE_FIELDS,
-                titleStyleDraft,
-                titleStyle,
-                settings.defaultTitleStyle,
-                setTitleStyleDraft,
-                "제목 스타일의 입력 범위를 확인해 주세요. 글자 크기 44~96px, 테두리 두께 0~12px, 불투명도 0~1, 세로 위치 0~1680px입니다.",
-            )}
+                    {renderStyleSection(
+                        "Title Style",
+                        "영상 제목에 사용할 기본 스타일입니다.",
+                        "제목 스타일 기본값 복원",
+                        TITLE_STYLE_FIELDS,
+                        titleStyleDraft,
+                        titleStyle,
+                        settings.defaultTitleStyle,
+                        setTitleStyleDraft,
+                        "제목 스타일의 입력 범위를 확인해 주세요. 글자 크기 44~96px, 테두리 두께 0~12px, 불투명도 0~1, 세로 위치 0~1680px입니다.",
+                    )}
 
-            {renderStyleSection(
-                "Subtitle Style",
-                "영상 자막에 사용할 기본 스타일입니다. 세로 위치는 1080×1920 영상의 상단에서 자막 하단까지의 거리입니다.",
-                "자막 스타일 기본값 복원",
-                SUBTITLE_STYLE_FIELDS,
-                subtitleStyleDraft,
-                subtitleStyle,
-                settings.defaultSubtitleStyle,
-                setSubtitleStyleDraft,
-                "자막 스타일의 입력 범위를 확인해 주세요. 글자 크기 8~200px, 테두리 두께 0~20px, 불투명도 0~1, 세로 위치 0~1920px입니다.",
-            )}
+                    {renderStyleSection(
+                        "Subtitle Style",
+                        "영상 자막에 사용할 기본 스타일입니다. 세로 위치는 1080×1920 영상의 상단에서 자막 하단까지의 거리입니다.",
+                        "자막 스타일 기본값 복원",
+                        SUBTITLE_STYLE_FIELDS,
+                        subtitleStyleDraft,
+                        subtitleStyle,
+                        settings.defaultSubtitleStyle,
+                        setSubtitleStyleDraft,
+                        "자막 스타일의 입력 범위를 확인해 주세요. 글자 크기 8~200px, 테두리 두께 0~20px, 불투명도 0~1, 세로 위치 0~1920px입니다.",
+                    )}
 
-            {savedMessage && (
-                <div className="settings-save-message success">
-                    {savedMessage}
+                    {savedMessage && (
+                        <div className="settings-save-message success">
+                            {savedMessage}
+                        </div>
+                    )}
+
+                    {errorMessage && (
+                        <div className="settings-save-message error">
+                            {errorMessage}
+                        </div>
+                    )}
                 </div>
-            )}
 
-            {errorMessage && (
-                <div className="settings-save-message error">
-                    {errorMessage}
-                </div>
-            )}
+                <aside className="settings-video-preview-column">
+                    <VideoStylePreview
+                        titleStyle={previewTitleStyle}
+                        subtitleStyle={previewSubtitleStyle}
+                        titleFont={previewTitleFont}
+                        subtitleFont={previewSubtitleFont}
+                        titleFontName={titleFont}
+                        subtitleFontName={subtitleFont}
+                        hasInvalidFields={titleStyle === null || subtitleStyle === null}
+                    />
+                </aside>
+            </div>
         </section>
     );
 }
