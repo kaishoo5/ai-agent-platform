@@ -72,6 +72,10 @@ public class RagChunkRerankService {
                             )
                     ).content();
 
+            if ("NONE".equalsIgnoreCase(response == null ? "" : response.strip())) {
+                return List.of();
+            }
+
             List<Integer> rankedIndexes =
                     parseRankedIndexes(
                             response,
@@ -95,10 +99,10 @@ public class RagChunkRerankService {
             return rerankedChunks;
         } catch (Exception exception) {
             log.warn(
-                    "RAG Chunk 재정렬에 실패하여 Hybrid 검색 순서를 사용합니다. candidateCount={}, topK={}",
+                    "RAG Chunk 재정렬에 실패하여 Hybrid 검색 순서를 사용합니다. candidateCount={}, topK={}, type={}",
                     candidates.size(),
                     topK,
-                    exception
+                    exception.getClass().getSimpleName()
             );
 
             return limitCandidates(
@@ -136,15 +140,6 @@ public class RagChunkRerankService {
                     .append(candidate.chunk().getChunkIndex())
                     .append("\n");
 
-            candidatePrompt.append("Hybrid 점수: ")
-                    .append(
-                            String.format(
-                                    "%.4f",
-                                    candidate.finalScore()
-                            )
-                    )
-                    .append("\n");
-
             candidatePrompt.append("내용:\n")
                     .append(
                             limitContent(
@@ -167,10 +162,10 @@ public class RagChunkRerankService {
                 규칙:
                 1. 질문에 직접 답할 수 있는 내용이 포함된 후보를 우선하세요.
                 2. 단순 키워드 일치보다 의미적 관련성을 우선하세요.
-                3. 관련성이 낮거나 질문과 무관한 후보는 뒤로 보내세요.
+                3. 관련성이 낮거나 질문과 무관한 후보는 선택하지 마세요. 같은 내용을 반복하지 말고, 관련된 여러 파일의 근거를 고려하세요.
                 4. 후보 번호만 쉼표로 구분하여 출력하세요.
                 5. 설명, 문장, 코드 블록은 출력하지 마세요.
-                6. 최대 %d개를 선택하세요.
+                6. 최대 %d개를 선택하세요. 관련 후보가 없다면 NONE만 출력하세요.
 
                 출력 예시:
                 3,1,5
@@ -205,7 +200,7 @@ public class RagChunkRerankService {
             String response,
             int candidateCount
     ) {
-        if (!StringUtils.hasText(response)) {
+        if (!StringUtils.hasText(response) || !response.strip().matches("\\d+(?:\\s*,\\s*\\d+)*")) {
             return List.of();
         }
 
@@ -249,9 +244,6 @@ public class RagChunkRerankService {
         List<RetrievedChunk> result =
                 new ArrayList<>();
 
-        Set<Integer> selectedIndexes =
-                new LinkedHashSet<>();
-
         for (Integer rankedIndex : rankedIndexes) {
             if (result.size() >= topK) {
                 break;
@@ -263,27 +255,10 @@ public class RagChunkRerankService {
                     )
             );
 
-            selectedIndexes.add(
-                    rankedIndex
-            );
         }
 
-        for (
-                int index = 0;
-                index < candidates.size();
-                index++
-        ) {
-            if (result.size() >= topK) {
-                break;
-            }
-
-            if (selectedIndexes.contains(index)) {
-                continue;
-            }
-
-            result.add(
-                    candidates.get(index)
-            );
+        if (result.isEmpty()) {
+            return limitCandidates(candidates, topK);
         }
 
         return result;

@@ -92,6 +92,7 @@ public class FilePromptBuilder {
                         FINAL_TOP_K
                 );
 
+        log.debug("RAG reranked finalChunks={}", searchedChunks.size());
         Set<String> includedChunkIds = new HashSet<>();
 
         Map<String, List<RetrievedChunk>> searchedChunkMap =
@@ -153,10 +154,9 @@ public class FilePromptBuilder {
             }
 
             log.info(
-                    "첨부파일 Hybrid 검색 완료. roomId={}, fileId={}, fileName={}, selectedChunkCount={}, searchResultEmpty={}",
+                    "첨부파일 Hybrid 검색 완료. roomId={}, fileId={}, selectedChunkCount={}, searchResultEmpty={}",
                     roomId,
                     chatFile.getId(),
-                    chatFile.getOriginalName(),
                     fileSearchedChunks.size(),
                     searchResultEmpty
             );
@@ -441,79 +441,11 @@ public class FilePromptBuilder {
                         searchQuestions
                 );
 
-        Map<String, RetrievedChunk> mergedChunkMap =
-                new LinkedHashMap<>();
-
-        for (String query : effectiveSearchQuestions) {
-            List<RetrievedChunk> queryResults =
-                    embeddingFileChunkSearchService.search(
-                            roomId,
-                            fileIds,
-                            query,
-                            SEARCH_TOP_K_PER_QUERY
-                    );
-
-            log.info(
-                    "Multi Query 개별 검색 완료. roomId={}, query={}, selectedChunkCount={}",
-                    roomId,
-                    query,
-                    queryResults.size()
-            );
-
-            for (RetrievedChunk result : queryResults) {
-                String chunkKey =
-                        createChunkKey(
-                                result
-                        );
-
-                RetrievedChunk existingResult =
-                        mergedChunkMap.get(
-                                chunkKey
-                        );
-
-                /*
-                 * 여러 질문에서 같은 청크가 검색될 수 있다.
-                 * 같은 청크는 중복 제거하고 가장 높은 검색 점수를 유지한다.
-                 */
-                if (
-                        existingResult == null
-                                || result.finalScore()
-                                > existingResult.finalScore()
-                ) {
-                    mergedChunkMap.put(
-                            chunkKey,
-                            result
-                    );
-                }
-            }
-        }
-
-        List<RetrievedChunk> mergedChunks =
-                new ArrayList<>(
-                        mergedChunkMap.values()
-                );
-
-        List<RetrievedChunk> candidateChunks =
-                mergedChunks.stream()
-                        .sorted(
-                                Comparator.comparingDouble(
-                                        RetrievedChunk::finalScore
-                                ).reversed()
-                        )
-                        .limit(
-                                RERANK_CANDIDATE_COUNT
-                        )
-                        .toList();
-
-        log.info(
-                "RAG Multi Query 검색 병합 완료. roomId={}, queryCount={}, mergedChunkCount={}, rerankCandidateCount={}",
-                roomId,
-                effectiveSearchQuestions.size(),
-                mergedChunks.size(),
-                candidateChunks.size()
-        );
-
-        return candidateChunks;
+        List<RetrievedChunk> merged = embeddingFileChunkSearchService.searchQueries(
+                roomId, fileIds, effectiveSearchQuestions, SEARCH_TOP_K_PER_QUERY);
+        List<RetrievedChunk> candidates = merged.stream().limit(RERANK_CANDIDATE_COUNT).toList();
+        log.debug("RAG multi-query candidates={}, rerankCandidates={}", merged.size(), candidates.size());
+        return candidates;
     }
 
     private List<String> createEffectiveSearchQuestions(
@@ -535,11 +467,4 @@ public class FilePromptBuilder {
                 .toList();
     }
 
-    private String createChunkKey(
-            RetrievedChunk result
-    ) {
-        return result.chunk().getFileId()
-                + ":"
-                + result.chunk().getChunkIndex();
-    }
 }
