@@ -5,6 +5,7 @@ import com.agent.aiagent.domain.file.repository.ChatFileRepository;
 import com.agent.aiagent.domain.video.entity.VideoEditProject;
 import com.agent.aiagent.domain.video.entity.VideoEditVersion;
 import com.agent.aiagent.domain.video.model.VideoTitleStyle;
+import com.agent.aiagent.domain.video.model.VideoSubtitleStyle;
 import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
 import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
@@ -274,6 +275,9 @@ public class VideoShortsGenerator {
         final String initialTitleStyleJson =
                 objectMapper.writeValueAsString(initialTitleStyle);
 
+        final VideoSubtitleStyle initialSubtitleStyle =
+                videoSettingsService.getSubtitleStyle();
+
         for (
                 int index = 0;
                 index < count;
@@ -318,6 +322,7 @@ public class VideoShortsGenerator {
             Path subtitlePath = null;
 
             Path styledSubtitlePath = null;
+            Path defaultStyledSubtitlePath = null;
 
             try {
 
@@ -368,11 +373,21 @@ public class VideoShortsGenerator {
                     );
                 }
 
-                // 폰트가 지정되지 않았다면 기존 ASS를 그대로 사용한다.
                 Path renderSubtitlePath =
                         styledSubtitlePath != null
                                 ? styledSubtitlePath
                                 : subtitlePath;
+
+                if (renderSubtitlePath != null) {
+
+                    defaultStyledSubtitlePath =
+                            videoAssStyleService.applyDefaultStyle(
+                                    renderSubtitlePath,
+                                    initialSubtitleStyle
+                            );
+
+                    renderSubtitlePath = defaultStyledSubtitlePath;
+                }
 
                 Path outputPath =
                         videoShortsClipGenerator.generate(
@@ -467,6 +482,14 @@ public class VideoShortsGenerator {
                 }
 
             } finally {
+
+                // 기본 스타일이 적용된 별도 임시 ASS 정리
+                if (defaultStyledSubtitlePath != null
+                        && !defaultStyledSubtitlePath.equals(styledSubtitlePath)
+                        && !defaultStyledSubtitlePath.equals(subtitlePath)) {
+
+                    deleteIfExists(defaultStyledSubtitlePath);
+                }
 
                 // 사용자 지정 폰트가 적용된 임시 ASS 정리
                 if (styledSubtitlePath != null

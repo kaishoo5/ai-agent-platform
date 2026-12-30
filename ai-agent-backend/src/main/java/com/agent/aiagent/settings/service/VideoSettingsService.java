@@ -1,6 +1,7 @@
 package com.agent.aiagent.settings.service;
 
 import com.agent.aiagent.domain.video.model.VideoFont;
+import com.agent.aiagent.domain.video.model.VideoSubtitleStyle;
 import com.agent.aiagent.domain.video.model.VideoTitleStyle;
 import com.agent.aiagent.domain.video.service.VideoFontService;
 import com.agent.aiagent.settings.dto.VideoSettingsUpdateRequest;
@@ -31,6 +32,9 @@ public class VideoSettingsService {
 
     private static final String TITLE_STYLE_KEY =
             "VIDEO_TITLE_STYLE";
+
+    private static final String SUBTITLE_STYLE_KEY =
+            "VIDEO_SUBTITLE_STYLE";
 
     private final AppSettingRepository appSettingRepository;
     private final VideoFontService videoFontService;
@@ -74,6 +78,36 @@ public class VideoSettingsService {
         return VideoTitleStyle.defaults();
     }
 
+    public VideoSubtitleStyle getSubtitleStyle() {
+
+        String value = getValue(SUBTITLE_STYLE_KEY);
+
+        if (value.isBlank()) {
+            return VideoSubtitleStyle.defaults();
+        }
+
+        try {
+
+            VideoSettingsUpdateRequest.SubtitleStyleRequest style =
+                    objectMapper.readValue(
+                            value,
+                            VideoSettingsUpdateRequest.SubtitleStyleRequest.class
+                    );
+
+            if (style != null) {
+                return style.toVideoSubtitleStyle();
+            }
+
+        } catch (JacksonException | IllegalArgumentException exception) {
+
+            log.warn("저장된 영상 자막 스타일이 잘못되어 기본값을 사용합니다.");
+            return VideoSubtitleStyle.defaults();
+        }
+
+        log.warn("저장된 영상 자막 스타일이 비어 있어 기본값을 사용합니다.");
+        return VideoSubtitleStyle.defaults();
+    }
+
     @Transactional
     public void updateVideoSettings(
             VideoSettingsUpdateRequest request
@@ -103,11 +137,19 @@ public class VideoSettingsService {
                 ? null
                 : objectMapper.writeValueAsString(validateTitleStyle(request.titleStyle()));
 
+        String subtitleStyleJson = request.subtitleStyle() == null
+                ? null
+                : objectMapper.writeValueAsString(validateSubtitleStyle(request.subtitleStyle()));
+
         saveValue(TITLE_FONT_KEY, titleFont);
         saveValue(SUBTITLE_FONT_KEY, subtitleFont);
 
         if (titleStyleJson != null) {
             saveValue(TITLE_STYLE_KEY, titleStyleJson);
+        }
+
+        if (subtitleStyleJson != null) {
+            saveValue(SUBTITLE_STYLE_KEY, subtitleStyleJson);
         }
     }
 
@@ -118,6 +160,24 @@ public class VideoSettingsService {
         try {
 
             return titleStyle.toVideoTitleStyle();
+
+        } catch (IllegalArgumentException exception) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    exception.getMessage(),
+                    exception
+            );
+        }
+    }
+
+    private VideoSubtitleStyle validateSubtitleStyle(
+            VideoSettingsUpdateRequest.SubtitleStyleRequest subtitleStyle
+    ) {
+
+        try {
+
+            return subtitleStyle.toVideoSubtitleStyle();
 
         } catch (IllegalArgumentException exception) {
 
