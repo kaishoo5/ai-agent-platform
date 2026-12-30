@@ -1,6 +1,6 @@
 # AI Agent Platform
 
-Spring Boot 4.1 + React 19 기반의 개인 AI Agent 프로젝트입니다.
+Spring Boot 4.1.4 + React 19 기반의 개인 AI Agent 프로젝트입니다.
 
 Ollama 또는 Gemini로 대화하고, 첨부한 문서와 영상에 관해 질문할 수 있습니다.
 영상에서 하이라이트를 골라 쇼츠를 만들거나 여러 회차를 요약하고, 채팅에서 생성한 영상의 제목과 자막을 편집할 수 있습니다.
@@ -25,8 +25,9 @@ SHOW CREATE TABLE video_style_preset;
 
 ### Backend
 
--   Java 21
--   Spring Boot 4.1
+-   Java 25 LTS
+-   Spring Boot 4.1.4
+-   Gradle Wrapper 9.5.1
 -   Spring MVC / WebFlux
 -   Spring Data JPA
 -   MariaDB
@@ -56,7 +57,7 @@ React 19
    │
    │ REST / SSE
    ▼
-Spring Boot 4.1
+Spring Boot 4.1.4
    │
    ├─ Chat / Conversation
    │    ├─ Multi Room
@@ -288,18 +289,48 @@ npm run dev
 
 Windows에서 5173 포트가 예약되어 `EACCES`가 발생하면 사용 가능한 포트를 지정합니다. 예를 들어 `npm run dev -- --port 5600`을 사용할 수 있습니다.
 
-### 백엔드 (JDK 21)
+### 백엔드 (JDK 25 LTS)
 
-영상 제목 렌더링에 필요한 Chromium은 Gradle 작업으로 설치할 수 있습니다.
-개발 DB와 외부 서비스 설정을 준비한 뒤 서버를 실행합니다.
+JDK 25 (CI와 동일한 [Eclipse Temurin 25](https://adoptium.net/temurin/releases/?version=25) 권장)를 설치합니다.
+Gradle Wrapper 9.5.1을 사용하므로 Gradle을 별도로 설치할 필요는 없습니다.
+
+#### Windows JAVA_HOME 설정
+
+1. Windows의 **시스템 환경 변수 편집 → 환경 변수**에서 `JAVA_HOME`을 설치된 JDK 25 루트 경로로 설정합니다. 예시: `C:\Program Files\Eclipse Adoptium\jdk-25.0.x+N` (`bin` 폴더 제외).
+2. `Path`에 `%JAVA_HOME%\bin`을 추가하고 이전 JDK 경로보다 앞에 배치합니다.
+3. PowerShell을 새로 열고 실제 적용된 버전을 확인합니다.
 
 ```powershell
+$env:JAVA_HOME
+java -version
+javac -version
 cd ai-agent-backend
+.\gradlew.bat --version
+```
+
+Java와 Gradle JVM이 모두 25인지 확인합니다.
+
+#### IntelliJ IDEA 설정
+
+1. **File → Project Structure → Project**에서 Project SDK를 JDK 25로 선택하고 Language level을 SDK default로 설정합니다.
+2. **Settings → Build, Execution, Deployment → Build Tools → Gradle**에서 Distribution은 Wrapper, Gradle JVM은 설치한 JDK 25로 선택합니다.
+3. Gradle 프로젝트를 Reload하고 기존 Java 21 실행 구성의 JRE도 JDK 25로 변경합니다.
+
+영상 제목 렌더링에 필요한 Chromium은 Gradle 작업으로 설치할 수 있습니다.
+개발 DB와 외부 서비스 설정을 준비한 뒤 `ai-agent-backend` 디렉터리에서 서버를 실행합니다.
+
+```powershell
 .\gradlew.bat installPlaywrightChromium
 .\gradlew.bat bootRun
 ```
 
-전체 빌드와 테스트는 별도 테스트 DB를 연결한 환경에서 `.\gradlew.bat build`로 실행합니다.
+전체 빌드와 테스트는 별도 테스트 DB를 연결한 환경에서 실행합니다.
+`clean build`에는 모든 테스트와 실행 가능한 Spring Boot JAR(`build/libs/ai-agent-backend-0.0.1-SNAPSHOT.jar`) 생성이 포함됩니다.
+
+```powershell
+.\gradlew.bat clean build
+Get-ChildItem build/libs
+```
 CI는 일회용 MariaDB에 `create-drop`을 사용합니다. **데이터를 보존할 DB에는 이 설정을 적용하지 마세요.**
 
 실제 모델과 렌더링을 확인하려면 짧은 영상을 첨부하고 기본 설정과 프리셋으로 각각 쇼츠를 생성합니다.
