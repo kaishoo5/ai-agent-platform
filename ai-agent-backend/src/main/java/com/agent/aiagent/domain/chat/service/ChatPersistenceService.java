@@ -6,6 +6,7 @@ import com.agent.aiagent.domain.chat.entity.ChatRoom;
 import com.agent.aiagent.domain.chat.repository.ChatMessageRepository;
 import com.agent.aiagent.domain.chat.repository.ChatRoomRepository;
 import com.agent.aiagent.domain.file.service.GeneratedFileService;
+import com.agent.aiagent.settings.service.ChatTitleSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -27,6 +28,7 @@ public class ChatPersistenceService {
     private final ChatMessageRepository chatMessageRepository;
     private final TransactionTemplate transactionTemplate;
     private final GeneratedFileService generatedFileService;
+    private final ChatTitleSettingsService chatTitleSettingsService;
 
     public void saveUserMessage(
             String roomId,
@@ -34,9 +36,8 @@ public class ChatPersistenceService {
     ) {
         transactionTemplate.executeWithoutResult(status -> {
             ChatRoom chatRoom =
-                    findRoom(
-                            roomId
-                    );
+                    chatRoomRepository.findForTitleUpdate(roomId)
+                            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다."));
 
             boolean isFirstUserMessage =
                     !chatMessageRepository.existsByRoomIdAndRole(
@@ -57,9 +58,10 @@ public class ChatPersistenceService {
 
             if (
                     isFirstUserMessage
-                            && "새 채팅".equals(
-                            chatRoom.getTitle()
-                    )
+                            && "새 채팅".equals(chatRoom.getTitle())
+                            && ("LEGACY".equals(chatRoom.getTitleState())
+                            || ("ELIGIBLE".equals(chatRoom.getTitleState())
+                            && !chatTitleSettingsService.isEnabled()))
             ) {
                 chatRoom.changeTitle(
                         createRoomTitle(

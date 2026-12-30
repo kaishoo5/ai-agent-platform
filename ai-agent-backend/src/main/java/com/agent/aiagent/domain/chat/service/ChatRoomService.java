@@ -172,7 +172,8 @@ public class ChatRoomService {
             String roomId,
             ChatRoomTitleUpdateRequest request
     ) {
-        ChatRoom chatRoom = findRoom(roomId);
+        ChatRoom chatRoom = chatRoomRepository.findForTitleUpdate(roomId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다."));
 
         String title = normalizeTitle(
                 request == null

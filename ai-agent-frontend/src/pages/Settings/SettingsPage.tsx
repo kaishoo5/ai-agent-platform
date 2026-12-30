@@ -11,6 +11,7 @@ import {
     updateModelSettings,
 } from "../../api/settingsApi";
 import type {AgentMemory, RuntimeSettings} from "../../types/settings";
+import ChatTitleSettingsSection from "./ChatTitleSettingsSection";
 import VideoSettingsSection from "./VideoSettingsSection.tsx";
 
 function SettingsPage() {
@@ -756,6 +757,8 @@ function SettingsPage() {
                             </div>
                         )}
                     </section>
+
+                    <ChatTitleSettingsSection />
 
                     <VideoSettingsSection
                         settings={settings}

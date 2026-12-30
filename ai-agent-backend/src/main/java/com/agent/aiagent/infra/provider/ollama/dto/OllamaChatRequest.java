@@ -18,4 +18,7 @@ public class OllamaChatRequest {
     private OllamaChatOptions options;
 
     private boolean stream;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Object think;
 }

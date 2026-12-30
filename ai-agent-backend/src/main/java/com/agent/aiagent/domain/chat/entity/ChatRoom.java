@@ -10,6 +10,7 @@ import java.util.UUID;
 
 @Getter
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "chat_room")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatRoom {
@@ -20,6 +21,9 @@ public class ChatRoom {
 
     @Column(name = "TITLE", length = 200, nullable = false)
     private String title;
+
+    @Column(name = "TITLE_STATE", length = 16, nullable = false)
+    private String titleState = "LEGACY";
 
     @Column(name = "PINNED", nullable = false)
     private boolean pinned;
@@ -39,6 +43,7 @@ public class ChatRoom {
     public ChatRoom(String title) {
         this.id = UUID.randomUUID().toString();
         this.title = title;
+        this.titleState = "새 채팅".equals(title) ? "ELIGIBLE" : "MANUAL";
         this.pinned = false;
     }
 
@@ -46,6 +51,7 @@ public class ChatRoom {
             String title
     ) {
         this.title = title;
+        this.titleState = "CLOSED";
     }
 
     public void updateSummary(
@@ -64,6 +70,7 @@ public class ChatRoom {
             String title
     ) {
         this.title = title;
+        this.titleState = "MANUAL";
         this.updatedAt = LocalDateTime.now();
     }
 

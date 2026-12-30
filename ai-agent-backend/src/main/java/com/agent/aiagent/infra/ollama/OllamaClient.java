@@ -242,6 +242,18 @@ public class OllamaClient {
         );
     }
 
+    public OllamaChatResponse chatBrief(String model, List<OllamaChatMessage> messages, int maxTokens) {
+        OllamaChatRequest request = OllamaChatRequest.builder()
+                .model(model)
+                .messages(messages)
+                .tools(List.of())
+                .options(new OllamaChatOptions(4096, maxTokens))
+                .think(model.startsWith("gpt-oss") ? "low" : Boolean.FALSE)
+                .stream(false)
+                .build();
+        return executeChatOnce(model, request, java.time.Duration.ofSeconds(45));
+    }
+
     /**
      * 실제 non-streaming Ollama chat API를 한 번 호출한다.
      */
@@ -249,7 +261,11 @@ public class OllamaClient {
             String model,
             OllamaChatRequest request
     ) {
-        return ollamaWebClient.post()
+        return executeChatOnce(model, request, null);
+    }
+
+    private OllamaChatResponse executeChatOnce(String model, OllamaChatRequest request, java.time.Duration timeout) {
+        var response = ollamaWebClient.post()
                 .uri("/api/chat")
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_JSON)
@@ -276,10 +292,8 @@ public class OllamaClient {
                                             );
                                         })
                 )
-                .bodyToMono(
-                        OllamaChatResponse.class
-                )
-                .block();
+                .bodyToMono(OllamaChatResponse.class);
+        return timeout == null ? response.block() : response.block(timeout);
     }
 
     /**

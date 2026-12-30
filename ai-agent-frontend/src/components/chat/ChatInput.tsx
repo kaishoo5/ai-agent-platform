@@ -991,10 +991,14 @@ function ChatInput() {
 
             activeAnalysisFileIdsRef.current = [];
 
+            let watchTitle = false;
             await streamChat(
                 targetRoomId,
                 requestMessages,
                 {
+                    onDone: (autoTitle) => {
+                        watchTitle = autoTitle;
+                    },
                     onChunk: (chunk) => {
                         clearMessageExecutionSteps(
                             assistantMessage.id,
@@ -1050,9 +1054,12 @@ function ChatInput() {
 
             await refreshRooms();
 
-            await setActiveRoom(
-                targetRoomId,
-            );
+            if (watchTitle) {
+                void useChatStore.getState().watchAutoTitle(targetRoomId);
+            }
+            if (useChatStore.getState().activeRoomId === targetRoomId) {
+                await setActiveRoom(targetRoomId);
+            }
         } catch (error) {
             if (
                 error instanceof DOMException

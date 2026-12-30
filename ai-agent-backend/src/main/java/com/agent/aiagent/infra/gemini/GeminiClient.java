@@ -97,6 +97,20 @@ public class GeminiClient {
                 REQUEST_TIMEOUT, true, selectedModel);
     }
 
+    public JsonNode generateBriefContent(List<ChatModelMessage> messages, String selectedModel, int maxTokens) {
+        Map<String, Object> body = createRequestBody(messages, List.of());
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("maxOutputTokens", maxTokens);
+        // Gemini 2.5 Flash supports a zero thinking budget; other models may require thinking.
+        if (selectedModel.startsWith("gemini-2.5-flash")) {
+            config.put("thinkingConfig", Map.of("thinkingBudget", 0));
+        } else if (selectedModel.startsWith("gemini-3") || selectedModel.startsWith("gemini-4")) {
+            config.put("thinkingConfig", Map.of("thinkingLevel", "LOW"));
+        }
+        body.put("generationConfig", config);
+        return executeGenerateContent(body, Duration.ofSeconds(45), false, selectedModel);
+    }
+
     /** Gemini Files API에서 받은 URI를 사용하여 MP4 내용을 분석한다. */
     public JsonNode analyzeVideo(String fileUri, String mimeType, String prompt) {
         if (fileUri == null || !fileUri.startsWith("https://generativelanguage.googleapis.com/")) {

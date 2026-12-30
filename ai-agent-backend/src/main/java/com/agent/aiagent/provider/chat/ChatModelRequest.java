@@ -5,8 +5,13 @@ import java.util.List;
 public record ChatModelRequest(
         ChatModelType modelType,
         List<ChatModelMessage> messages,
-        List<ChatModelTool> tools
+        List<ChatModelTool> tools,
+        Integer maxOutputTokens
 ) {
+
+    public ChatModelRequest(ChatModelType modelType, List<ChatModelMessage> messages, List<ChatModelTool> tools) {
+        this(modelType, messages, tools, null);
+    }
 
     public ChatModelRequest {
         messages =
