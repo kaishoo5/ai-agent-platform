@@ -36,6 +36,17 @@ export async function getVideoFonts(): Promise<VideoFont[]> {
     return response.data;
 }
 
+export async function getVideoFontFile(
+    fontId: string,
+): Promise<ArrayBuffer> {
+    const response = await api.get<ArrayBuffer>(
+        `/api/settings/video/fonts/${encodeURIComponent(fontId)}/file`,
+        {responseType: "arraybuffer"},
+    );
+
+    return response.data;
+}
+
 export async function updateVideoSettings(
     request: VideoSettingsUpdateRequest,
 ): Promise<RuntimeSettings> {
