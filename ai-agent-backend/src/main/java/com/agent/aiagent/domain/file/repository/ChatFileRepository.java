@@ -13,6 +13,8 @@ public interface ChatFileRepository
             String roomId
     );
 
+    List<ChatFile> findAllByRoomIdAndIdIn(String roomId, List<String> ids);
+
     Optional<ChatFile> findByIdAndRoomId(
             String id,
             String roomId
