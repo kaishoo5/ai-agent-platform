@@ -9,6 +9,8 @@ export interface RuntimeSettings {
     geminiModels: string[];
     titleFont: string;
     subtitleFont: string;
+    titleStyle: VideoTitleStyle;
+    defaultTitleStyle: VideoTitleStyle;
 }
 
 export interface ModelSettingsUpdateRequest {
@@ -17,9 +19,21 @@ export interface ModelSettingsUpdateRequest {
     embeddingModel: string;
 }
 
+export interface VideoTitleStyle {
+    fontSize: number;
+    color: string;
+    outlineColor: string;
+    outlineWidth: number;
+    outlineOpacity: number;
+    positionY: number;
+    backgroundColor: string;
+    backgroundOpacity: number;
+}
+
 export interface VideoSettingsUpdateRequest {
     titleFont: string;
     subtitleFont: string;
+    titleStyle?: VideoTitleStyle;
 }
 
 export interface VideoFont {

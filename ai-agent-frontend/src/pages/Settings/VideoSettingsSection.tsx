@@ -8,12 +8,101 @@ import {
 import type {
     RuntimeSettings,
     VideoFont,
+    VideoTitleStyle,
 } from "../../types/settings";
 
 interface VideoSettingsSectionProps {
     settings: RuntimeSettings;
     disabled: boolean;
     onSaved: (response: RuntimeSettings) => void;
+}
+
+type TitleStyleDraft = Record<keyof VideoTitleStyle, string>;
+
+type TitleStyleField = {
+    key: keyof VideoTitleStyle;
+    label: string;
+} & (
+    {type: "color"}
+    | {
+        type: "number";
+        min: number;
+        max: number;
+        integer?: boolean;
+    }
+);
+
+const TITLE_STYLE_FIELDS: TitleStyleField[] = [
+    {key: "fontSize", label: "글자 크기 (px)", type: "number", min: 44, max: 96, integer: true},
+    {key: "color", label: "글자 색상", type: "color"},
+    {key: "outlineColor", label: "테두리 색상", type: "color"},
+    {key: "outlineWidth", label: "테두리 두께 (px)", type: "number", min: 0, max: 12},
+    {key: "outlineOpacity", label: "테두리 불투명도", type: "number", min: 0, max: 1},
+    {key: "positionY", label: "세로 위치 (px)", type: "number", min: 0, max: 1680, integer: true},
+    {key: "backgroundColor", label: "배경 색상", type: "color"},
+    {key: "backgroundOpacity", label: "배경 불투명도", type: "number", min: 0, max: 1},
+];
+
+function toTitleStyleDraft(
+    style: VideoTitleStyle,
+): TitleStyleDraft {
+    return {
+        fontSize: String(style.fontSize),
+        color: style.color,
+        outlineColor: style.outlineColor,
+        outlineWidth: String(style.outlineWidth),
+        outlineOpacity: String(style.outlineOpacity),
+        positionY: String(style.positionY),
+        backgroundColor: style.backgroundColor,
+        backgroundOpacity: String(style.backgroundOpacity),
+    };
+}
+
+function isValidTitleStyleField(
+    field: TitleStyleField,
+    value: string,
+): boolean {
+    if (field.type === "color") {
+        return /^#[0-9a-fA-F]{6}$/.test(value);
+    }
+
+    const number = Number(value);
+
+    return value.trim() !== ""
+        && Number.isFinite(number)
+        && number >= field.min
+        && number <= field.max
+        && (!field.integer || Number.isInteger(number));
+}
+
+function parseTitleStyle(
+    draft: TitleStyleDraft,
+): VideoTitleStyle | null {
+    if (!TITLE_STYLE_FIELDS.every((field) =>
+        isValidTitleStyleField(field, draft[field.key]),
+    )) {
+        return null;
+    }
+
+    return {
+        fontSize: Number(draft.fontSize),
+        color: draft.color.toUpperCase(),
+        outlineColor: draft.outlineColor.toUpperCase(),
+        outlineWidth: Number(draft.outlineWidth),
+        outlineOpacity: Number(draft.outlineOpacity),
+        positionY: Number(draft.positionY),
+        backgroundColor: draft.backgroundColor.toUpperCase(),
+        backgroundOpacity: Number(draft.backgroundOpacity),
+    };
+}
+
+function equalTitleStyles(
+    left: VideoTitleStyle,
+    right: VideoTitleStyle,
+): boolean {
+    return TITLE_STYLE_FIELDS.every(({key}) =>
+        left[key] === right[key],
+    );
 }
 
 function VideoSettingsSection({
@@ -30,6 +119,12 @@ function VideoSettingsSection({
 
     const [subtitleFont, setSubtitleFont] =
         useState(settings.subtitleFont ?? "");
+
+    const [titleStyleDraft, setTitleStyleDraft] =
+        useState(() => toTitleStyleDraft(settings.titleStyle));
+
+    const [previousTitleStyle, setPreviousTitleStyle] =
+        useState(settings.titleStyle);
 
     const [keyword, setKeyword] =
         useState("");
@@ -65,6 +160,11 @@ function VideoSettingsSection({
         });
         setTitleFont(settings.titleFont ?? "");
         setSubtitleFont(settings.subtitleFont ?? "");
+    }
+
+    if (!equalTitleStyles(previousTitleStyle, settings.titleStyle)) {
+        setPreviousTitleStyle(settings.titleStyle);
+        setTitleStyleDraft(toTitleStyleDraft(settings.titleStyle));
     }
 
     useEffect(() => {
@@ -127,9 +227,14 @@ function VideoSettingsSection({
         );
     }, [fonts, keyword]);
 
+    const titleStyle =
+        parseTitleStyle(titleStyleDraft);
+
     const hasChanges =
         titleFont !== (settings.titleFont ?? "")
-        || subtitleFont !== (settings.subtitleFont ?? "");
+        || subtitleFont !== (settings.subtitleFont ?? "")
+        || titleStyle === null
+        || !equalTitleStyles(titleStyle, settings.titleStyle);
 
     const isDisabled =
         disabled
@@ -138,7 +243,7 @@ function VideoSettingsSection({
         || isLoadFailed;
 
     const handleSave = async (): Promise<void> => {
-        if (!hasChanges || isDisabled) {
+        if (!hasChanges || isDisabled || titleStyle === null) {
             return;
         }
 
@@ -151,10 +256,12 @@ function VideoSettingsSection({
                 await updateVideoSettings({
                     titleFont,
                     subtitleFont,
+                    titleStyle,
                 });
 
             setTitleFont(response.titleFont ?? "");
             setSubtitleFont(response.subtitleFont ?? "");
+            setTitleStyleDraft(toTitleStyleDraft(response.titleStyle));
 
             onSaved(response);
 
@@ -228,7 +335,7 @@ function VideoSettingsSection({
 
                     <p>
                         영상 생성 시 기본으로 사용할
-                        제목 및 자막 폰트를 설정합니다.
+                        제목 및 자막 폰트와 제목 스타일을 설정합니다.
                     </p>
                 </div>
 
@@ -236,7 +343,7 @@ function VideoSettingsSection({
                     type="button"
                     className="settings-save-button"
                     disabled={
-                        !hasChanges || isDisabled
+                        !hasChanges || isDisabled || titleStyle === null
                     }
                     onClick={() => {
                         void handleSave();
@@ -331,8 +438,88 @@ function VideoSettingsSection({
                         setErrorMessage(null);
                     }}
                 >
-                    기본값 복원
+                    폰트 기본값 복원
                 </button>
+            </div>
+
+            <div className="settings-video-title-style">
+                <div className="settings-section-heading">
+                    <div>
+                        <h3>Title Style</h3>
+
+                        <p>영상 제목에 사용할 기본 스타일입니다.</p>
+                    </div>
+
+                    <button
+                        type="button"
+                        className="settings-save-button"
+                        disabled={
+                            isDisabled
+                            || (titleStyle !== null
+                                && equalTitleStyles(
+                                    titleStyle,
+                                    settings.defaultTitleStyle,
+                                ))
+                        }
+                        onClick={() => {
+                            setTitleStyleDraft(
+                                toTitleStyleDraft(settings.defaultTitleStyle),
+                            );
+                            setSavedMessage(null);
+                            setErrorMessage(null);
+                        }}
+                    >
+                        제목 스타일 기본값 복원
+                    </button>
+                </div>
+
+                <div className="settings-model-form">
+                    {TITLE_STYLE_FIELDS.map((field) => (
+                        <label
+                            className="settings-model-field"
+                            key={field.key}
+                        >
+                            <span>{field.label}</span>
+
+                            <input
+                                type={field.type}
+                                min={field.type === "number" ? field.min : undefined}
+                                max={field.type === "number" ? field.max : undefined}
+                                step={field.type === "number"
+                                    ? (field.integer ? 1 : "any")
+                                    : undefined}
+                                value={titleStyleDraft[field.key]}
+                                disabled={isDisabled}
+                                aria-invalid={
+                                    !isValidTitleStyleField(
+                                        field,
+                                        titleStyleDraft[field.key],
+                                    )
+                                }
+                                onChange={(event) => {
+                                    const value = field.type === "color"
+                                        ? event.target.value.toUpperCase()
+                                        : event.target.value;
+
+                                    setTitleStyleDraft((previous) => ({
+                                        ...previous,
+                                        [field.key]: value,
+                                    }));
+                                    setSavedMessage(null);
+                                    setErrorMessage(null);
+                                }}
+                            />
+                        </label>
+                    ))}
+                </div>
+
+                {titleStyle === null && (
+                    <div className="settings-save-message error" role="alert">
+                        제목 스타일의 입력 범위를 확인해 주세요.
+                        글자 크기 44~96px, 테두리 두께 0~12px,
+                        불투명도 0~1, 세로 위치 0~1680px입니다.
+                    </div>
+                )}
             </div>
 
             {savedMessage && (

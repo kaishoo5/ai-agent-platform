@@ -267,6 +267,13 @@ public class VideoShortsGenerator {
         List<Path> outputPaths =
                 new ArrayList<>();
 
+        // 신규 생성 요청의 제목 스타일을 최초 버전에 함께 보존한다.
+        final VideoTitleStyle initialTitleStyle =
+                videoSettingsService.getTitleStyle();
+
+        final String initialTitleStyleJson =
+                objectMapper.writeValueAsString(initialTitleStyle);
+
         for (
                 int index = 0;
                 index < count;
@@ -366,12 +373,6 @@ public class VideoShortsGenerator {
                         styledSubtitlePath != null
                                 ? styledSubtitlePath
                                 : subtitlePath;
-
-                final VideoTitleStyle initialTitleStyle =
-                        VideoTitleStyle.defaults();
-
-                final String initialTitleStyleJson =
-                        objectMapper.writeValueAsString(initialTitleStyle);
 
                 Path outputPath =
                         videoShortsClipGenerator.generate(
