@@ -242,7 +242,7 @@ public class ToolCallingExecutor {
 
                 // 프리셋 이름을 누락하거나 현재 사용자 요청에 없는 이름으로 바꿔 생성하지 않는다.
                 return chatStreamingExecutor.executeCompletedResponse(
-                        emitter, request, "지정한 프리셋 이름을 확인하지 못했습니다. 정확한 프리셋 이름을 지정해 다시 요청해 주세요.",
+                        emitter, request, "지정한 프리셋 또는 변경할 폰트 이름을 확인하지 못했습니다. 정확한 이름을 지정해 다시 요청해 주세요.",
                         videoResults, safeSources
                 );
             }
@@ -1818,7 +1818,31 @@ public class ToolCallingExecutor {
                 .map(message -> message.getContent())
                 .orElse("");
 
-        return question.toLowerCase(Locale.ROOT).contains(name.strip().toLowerCase(Locale.ROOT));
+        String normalized = question.toLowerCase(Locale.ROOT);
+
+        return normalized.contains(name.strip().toLowerCase(Locale.ROOT))
+                && hasExplicitPresetFont(normalized, call.arguments(), "titleFont", "제목")
+                && hasExplicitPresetFont(normalized, call.arguments(), "subtitleFont", "자막");
+    }
+
+    private boolean hasExplicitPresetFont(
+            String question,
+            Map<String, Object> arguments,
+            String parameter,
+            String label
+    ) {
+
+        Object value = arguments.get(parameter);
+
+        if (value instanceof String font && !font.isBlank()) {
+            return question.contains(font.strip().toLowerCase(Locale.ROOT));
+        }
+
+        // 변경하라는 요청에 이름이 없으면 프리셋 폰트로 조용히 생성하지 않는다.
+        String changeRequest = label + "\s*폰트(?:만|를|는)?\s*(?:변경|바꿔|교체)";
+
+        return !question.matches("(?s).*" + changeRequest + ".*")
+                || question.matches("(?s).*" + changeRequest + "\s*(?:하지|하지는|하지말).*");
     }
 
     private boolean isVideoGenerationTool(String toolName) {

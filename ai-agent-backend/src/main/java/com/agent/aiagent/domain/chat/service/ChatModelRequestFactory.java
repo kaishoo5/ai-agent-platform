@@ -89,6 +89,9 @@ public class ChatModelRequestFactory {
 
         String videoToolName = presetLookupRequest
                 ? "video_style_preset_lookup"
+                : presetGenerationRequest
+                ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
+                        ? "video_shorts_generate" : null)
                 : fontListRequest
                 ? "video_font_list"
                 : presetNonExecutionRequest
@@ -98,7 +101,7 @@ public class ChatModelRequestFactory {
                         attachmentContext.documentFileIds()
                 );
 
-        if (videoToolName == null && !presetNonExecutionRequest) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest) {
 
             videoToolName = detectExplicitShortsGenerationTool(
                     request,
@@ -112,7 +115,7 @@ public class ChatModelRequestFactory {
             videoToolName = detectVideoEditTool(request);
         }
 
-        if (videoToolName == null && !presetNonExecutionRequest) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest) {
 
             videoToolName = detectVideoGenerationTool(
                     request,
@@ -482,6 +485,7 @@ public class ChatModelRequestFactory {
                                 - 프리셋을 지정하지 않은 요청 또는 프리셋 없이 생성하라는 요청은 presetName을 반드시 생략하세요.
                                 - 프리셋 사용을 요청했지만 정확한 이름이 없는 경우 이름을 확인하세요.
                                 - 사용자가 명시적으로 지정한 폰트 인자만 필요에 따라 함께 전달하세요.
+                                - 폰트 변경을 요청했지만 원하는 이름을 지정하지 않았다면 먼저 폰트 이름을 확인하세요.
                                 - 프리셋을 찾지 못했거나 적용에 실패하면 실제 오류를 안내하세요.
                                 - 그때 presetName을 제거하거나 다른 프리셋으로 대체해 재시도하지 마세요.
                                 - 프리셋 생성·수정·삭제는 설정 화면에서만 가능하고 채팅에서 수행하지 않습니다.
@@ -949,22 +953,7 @@ public class ChatModelRequestFactory {
             return null;
         }
 
-        boolean hasVideo = false;
-        for (String fileId : fileIds) {
-            if (fileId == null || fileId.isBlank()) {
-                continue;
-            }
-            ChatFile file = chatFileRepository.findByIdAndRoomId(fileId, request.getRoomId()).orElse(null);
-            if (file == null || file.getExtension() == null) {
-                continue;
-            }
-            String extension = file.getExtension().trim().toLowerCase(Locale.ROOT);
-            if (Set.of("mp4", "mkv", "mov", "avi", "webm", "m4v").contains(extension)) {
-                hasVideo = true;
-                break;
-            }
-        }
-        if (!hasVideo) {
+        if (!hasVideoAttachment(request, fileIds)) {
             return null;
         }
 
@@ -978,6 +967,28 @@ public class ChatModelRequestFactory {
             return "video_summary_generate";
         }
         return null;
+    }
+
+    private boolean hasVideoAttachment(ChatRequest request, List<String> fileIds) {
+
+        if (request == null || fileIds == null || fileIds.isEmpty()) {
+            return false;
+        }
+
+        for (String fileId : fileIds) {
+            if (fileId == null || fileId.isBlank()) {
+                continue;
+            }
+            ChatFile file = chatFileRepository.findByIdAndRoomId(fileId, request.getRoomId()).orElse(null);
+            if (file == null || file.getExtension() == null) {
+                continue;
+            }
+            String extension = file.getExtension().trim().toLowerCase(Locale.ROOT);
+            if (Set.of("mp4", "mkv", "mov", "avi", "webm", "m4v").contains(extension)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasZipAttachment(
@@ -1157,7 +1168,20 @@ public class ChatModelRequestFactory {
                 "(?s).*(?:create|save)\\s+(?:a\\s+|new\\s+)*(?:video\\s+|shorts\\s+|style\\s+)*preset.*"
         );
 
-        return shorts && create && !existingEdit && !presetCreation;
+        boolean presetApplication = question.contains("프리셋으로")
+                || question.contains("프리셋 적용")
+                || question.contains("프리셋을 적용")
+                || question.contains("프리셋 사용")
+                || question.contains("프리셋을 사용")
+                || question.contains("프리셋 기반")
+                || (question.contains("preset")
+                && (question.contains("with") || question.contains("apply") || question.contains("using")));
+
+        // 영상 프리셋으로 신규 생성할 때 쇼츠라는 단어를 생략하는 경우도 지원한다.
+        boolean otherVideoGeneration = !shorts && (question.contains("요약") || question.contains("summary"));
+
+        return (shorts || presetApplication) && create && !existingEdit
+                && !presetCreation && !otherVideoGeneration;
     }
 
     private static boolean detectVideoPresetLookupRequest(ChatRequest request) {

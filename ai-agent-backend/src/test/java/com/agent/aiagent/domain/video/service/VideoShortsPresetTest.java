@@ -126,6 +126,7 @@ class VideoShortsPresetTest {
         assertThat(captor.getValue().getTitleFont()).isEqualTo("override-ps");
         assertThat(captor.getValue().getSubtitleFont()).isNull();
         verifyNoInteractions(settings);
+        verify(presets).requireByName("news");
         verifyNoMoreInteractions(presets);
     }
 
@@ -138,6 +139,7 @@ class VideoShortsPresetTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("other");
         verifyNoInteractions(highlights, titles, subtitles, clips, projects, versions, settings);
+        verify(presets).requireByName("news");
         verifyNoMoreInteractions(presets);
     }
 
@@ -152,6 +154,7 @@ class VideoShortsPresetTest {
                 .hasMessageContaining("missing");
         verify(fonts, never()).requireFont(anyString());
         verifyNoInteractions(highlights, titles, subtitles, clips, projects, versions, settings);
+        verify(presets).requireByName("news");
         verifyNoMoreInteractions(presets);
     }
 

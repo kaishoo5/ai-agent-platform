@@ -112,7 +112,9 @@ class ChatModelRequestFactoryPresetTest {
         for (String question : List.of(
                 "뉴스 프리셋으로 30초 쇼츠 만들어줘",
                 "드라마 프리셋으로 쇼츠 생성해줘",
-                "예능 프리셋으로 쇼츠 만들어줘"
+                "예능 프리셋으로 쇼츠 만들어줘",
+                "예능 프리셋 적용하고 제목 폰트만 변경해서 만들어줘",
+                "예능 프리셋 적용하고 제목 폰트만 나눔손글씨로 변경해서 만들어줘"
         )) {
 
             ChatModelRequest result = factory.create(request(question));

@@ -144,12 +144,32 @@ class VideoPresetToolCallingExecutorTest {
 
         verify(streaming, times(3)).executeCompletedResponse(
                 same(emitter), same(request),
-                eq("지정한 프리셋 이름을 확인하지 못했습니다. 정확한 프리셋 이름을 지정해 다시 요청해 주세요."),
+                eq("지정한 프리셋 또는 변경할 폰트 이름을 확인하지 못했습니다. 정확한 이름을 지정해 다시 요청해 주세요."),
                 eq(List.of()), eq(List.of())
         );
         verify(provider, times(3)).chatOnce(any());
         verifyNoInteractions(processor);
         verifyNoMoreInteractions(provider, streaming);
+    }
+
+    @Test
+    void 이름이_없는_명시적_폰트_변경은_프리셋값으로_자동_생성하지_않는다() {
+
+        ChatMessageRequest message = new ChatMessageRequest();
+        message.setRole("user");
+        message.setContent("예능 프리셋 적용하고 제목 폰트만 변경해서 만들어줘");
+        when(request.getMessages()).thenReturn(List.of(message));
+        when(provider.chatOnce(any())).thenReturn(new ChatModelResponse("", true,
+                List.of(new ChatModelToolCall(SHORTS_GENERATE, Map.of("presetName", "예능")))));
+
+        executor.execute(emitter, request, modelRequest(SHORTS_GENERATE), List.of(), List.of(), null);
+
+        verify(streaming).executeCompletedResponse(
+                same(emitter), same(request),
+                eq("지정한 프리셋 또는 변경할 폰트 이름을 확인하지 못했습니다. 정확한 이름을 지정해 다시 요청해 주세요."),
+                eq(List.of()), eq(List.of())
+        );
+        verifyNoInteractions(processor);
     }
 
     private ChatModelRequest modelRequest(String toolName) {
