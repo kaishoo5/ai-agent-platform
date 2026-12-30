@@ -51,19 +51,11 @@ public class RagMultiQueryService {
                             response
                     );
 
-            log.info(
-                    "RAG Multi Query 생성 완료. originalQuestion={}, generatedQueries={}",
-                    searchQuestion,
-                    generatedQueries
-            );
+            log.debug("RAG Multi Query 생성 완료. queryCount={}", generatedQueries.size());
 
             return generatedQueries;
         } catch (Exception exception) {
-            log.warn(
-                    "RAG Multi Query 생성에 실패하여 단일 검색 질문을 사용합니다. question={}",
-                    searchQuestion,
-                    exception
-            );
+            log.debug("RAG Multi Query 생성 실패. 단일 질문 사용. type={}", exception.getClass().getSimpleName());
 
             return List.of(
                     searchQuestion

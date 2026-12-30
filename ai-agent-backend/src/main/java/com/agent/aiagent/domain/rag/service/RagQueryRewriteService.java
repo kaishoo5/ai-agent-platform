@@ -58,19 +58,11 @@ public class RagQueryRewriteService {
                             rewrittenQuestion
                     );
 
-            log.info(
-                    "RAG 검색 질문 재작성 완료. originalQuestion={}, rewrittenQuestion={}",
-                    currentQuestion,
-                    normalizedQuestion
-            );
+            log.debug("RAG 검색 질문 재작성 완료.");
 
             return normalizedQuestion;
         } catch (Exception exception) {
-            log.warn(
-                    "RAG 검색 질문 재작성에 실패하여 원본 질문을 사용합니다. question={}",
-                    currentQuestion,
-                    exception
-            );
+            log.debug("RAG 검색 질문 재작성 실패. 원본 질문 사용. type={}", exception.getClass().getSimpleName());
 
             return currentQuestion;
         }

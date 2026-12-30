@@ -66,11 +66,15 @@ public class ToolExecutor {
                         : request.context();
 
         try {
-            log.info(
-                    "Tool 실행 시작. toolName={}, arguments={}",
-                    toolName,
-                    arguments
-            );
+            if ("attachment_search".equals(toolName)) {
+                log.debug("Tool 실행 시작. toolName={}", toolName);
+            } else {
+                log.info(
+                        "Tool 실행 시작. toolName={}, arguments={}",
+                        toolName,
+                        arguments
+                );
+            }
 
             ToolResult result =
                     optionalTool

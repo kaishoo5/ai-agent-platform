@@ -27,7 +27,7 @@ class FilePromptSourceReferenceTest {
         var search = mock(EmbeddingFileChunkSearchService.class);
         var rerank = mock(RagChunkRerankService.class);
         when(files.findAllById(List.of(file.getId()))).thenReturn(List.of(file));
-        when(search.search("room", List.of(file.getId()), "question", 6)).thenReturn(List.of(first, second));
+        when(search.searchQueries("room", List.of(file.getId()), List.of("question"), 6)).thenReturn(List.of(first, second));
         when(rerank.rerank(eq("question"), anyList(), eq(5))).thenReturn(List.of(first, second));
 
         var result = new FilePromptBuilder(files, search, rerank)

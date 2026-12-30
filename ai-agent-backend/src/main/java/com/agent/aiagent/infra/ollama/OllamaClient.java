@@ -101,21 +101,11 @@ public class OllamaClient {
                         .retrieve()
                         .onStatus(
                                 status -> status.isError(),
-                                clientResponse ->
-                                        clientResponse.bodyToMono(
-                                                        String.class
-                                                )
-                                                .defaultIfEmpty("")
-                                                .flatMap(errorBody -> {
-                                                    log.error(
-                                                            "Ollama embedding 호출 실패. status={}, model={}, body={}",
-                                                            clientResponse.statusCode(),
-                                                            modelSettingsService.getEmbeddingModel(),
-                                                            errorBody
-                                                    );
-
-                                                    return clientResponse.createException();
-                                                })
+                                clientResponse -> {
+                                    // Embedding errors can echo the input; never write the response body to logs.
+                                    log.error("Ollama embedding 호출 실패. status={}", clientResponse.statusCode());
+                                    return clientResponse.createException();
+                                }
                         )
                         .bodyToMono(
                                 OllamaEmbeddingResponse.class

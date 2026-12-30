@@ -130,16 +130,8 @@ public class RagSearchTool implements AgentTool {
             Map<String, Object> arguments,
             ToolExecutionContext context
     ) {
-        log.info(
-                "Attachment Search Tool context 확인. roomId={}, fileIds={}, arguments={}",
-                context == null
-                        ? null
-                        : context.roomId(),
-                context == null
-                        ? null
-                        : context.fileIds(),
-                arguments
-        );
+        log.debug("Attachment Search Tool context fileCount={}",
+                context == null || context.fileIds() == null ? 0 : context.fileIds().size());
 
         String query =
                 getQuery(
@@ -240,10 +232,9 @@ public class RagSearchTool implements AgentTool {
                     );
 
             log.info(
-                    "Attachment Search Tool 실행 완료. roomId={}, fileCount={}, query={}, resultCount={}",
+                    "Attachment Search Tool 실행 완료. roomId={}, fileCount={}, resultCount={}",
                     context.roomId(),
                     context.fileIds().size(),
-                    query,
                     retrievedChunks.size()
             );
 
@@ -298,10 +289,9 @@ public class RagSearchTool implements AgentTool {
             );
         } catch (Exception exception) {
             log.error(
-                    "Attachment Search Tool 실행 실패. roomId={}, query={}",
+                    "Attachment Search Tool 실행 실패. roomId={}, type={}",
                     context.roomId(),
-                    query,
-                    exception
+                    exception.getClass().getSimpleName()
             );
 
             return ToolResult.failure(
