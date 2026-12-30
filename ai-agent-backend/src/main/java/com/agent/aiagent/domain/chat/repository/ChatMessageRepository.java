@@ -10,6 +10,8 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, String
 
     List<ChatMessage> findAllByRoomIdOrderByCreatedAtAsc(String roomId);
 
+    Optional<ChatMessage> findByIdAndRoomId(String id, String roomId);
+
     void deleteAllByRoomId(String roomId);
 
     boolean existsByRoomIdAndRole(

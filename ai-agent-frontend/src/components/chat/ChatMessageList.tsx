@@ -461,6 +461,7 @@ function ChatMessageList() {
                     activeRoomId,
                     assistantMessageId,
                     previousSources,
+                    assistantMessage.sourcesPersisted === true,
                 );
 
                 clearMessageExecutionSteps(
@@ -486,6 +487,7 @@ function ChatMessageList() {
                 activeRoomId,
                 assistantMessageId,
                 previousSources,
+                assistantMessage.sourcesPersisted === true,
             );
 
             console.error(

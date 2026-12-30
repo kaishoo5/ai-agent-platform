@@ -560,6 +560,9 @@ function ChatMessageItem({
 
                                         {message.sources.length > 0 && (
                                             <SourceChips
+                                                roomId={message.roomId}
+                                                messageId={message.id}
+                                                sourcesPersisted={message.sourcesPersisted === true}
                                                 sources={
                                                     message.sources
                                                 }
