@@ -11,6 +11,8 @@ export interface RuntimeSettings {
     subtitleFont: string;
     titleStyle: VideoTitleStyle;
     defaultTitleStyle: VideoTitleStyle;
+    subtitleStyle: VideoSubtitleStyle;
+    defaultSubtitleStyle: VideoSubtitleStyle;
 }
 
 export interface ModelSettingsUpdateRequest {
@@ -30,10 +32,13 @@ export interface VideoTitleStyle {
     backgroundOpacity: number;
 }
 
+export type VideoSubtitleStyle = VideoTitleStyle;
+
 export interface VideoSettingsUpdateRequest {
     titleFont: string;
     subtitleFont: string;
     titleStyle?: VideoTitleStyle;
+    subtitleStyle?: VideoSubtitleStyle;
 }
 
 export interface VideoFont {

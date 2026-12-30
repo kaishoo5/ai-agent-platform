@@ -736,6 +736,7 @@ public class VideoEditService {
 
         boolean generatedSubtitle = false;
         boolean regeneratedSubtitle = false;
+        Path previousSubtitlePath = null;
 
         try {
 
@@ -757,6 +758,8 @@ public class VideoEditService {
                                 .normalize();
 
                 if (Files.isRegularFile(existingSubtitle)) {
+
+                    previousSubtitlePath = existingSubtitle;
 
                     if (sameSegment) {
 
@@ -880,6 +883,28 @@ public class VideoEditService {
 
                 generatedSubtitle = true;
                 regeneratedSubtitle = true;
+            }
+
+            // 다른 구간의 ASS를 재사용하거나 재생성해도 현재 버전의 스타일을 유지한다.
+            if (regeneratedSubtitle
+                    && subtitlePath != null
+                    && previousSubtitlePath != null
+                    && !subtitlePath.equals(previousSubtitlePath)) {
+
+                Path inherited = assStyleService.inheritVersionStyle(
+                        subtitlePath,
+                        previousSubtitlePath
+                );
+
+                if (!inherited.equals(subtitlePath)) {
+
+                    if (generatedSubtitle) {
+                        subtitleGenerator.cleanup(subtitlePath);
+                    }
+
+                    subtitlePath = inherited;
+                    generatedSubtitle = true;
+                }
             }
 
             // 자막 폰트 변경 또는 ASS 재생성 시 폰트 적용

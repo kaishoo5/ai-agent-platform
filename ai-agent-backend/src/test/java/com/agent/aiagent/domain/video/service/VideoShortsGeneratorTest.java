@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
 import com.agent.aiagent.domain.video.entity.VideoEditVersion;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
+import com.agent.aiagent.domain.video.model.VideoSubtitleStyle;
 import com.agent.aiagent.domain.video.model.VideoTitleStyle;
 import com.agent.aiagent.domain.video.repository.VideoEditProjectRepository;
 import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
@@ -16,9 +17,11 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
@@ -147,4 +150,103 @@ class VideoShortsGeneratorTest {
             )).isEqualTo(savedStyle);
         }
     }
+
+    @Test
+    void 신규_쇼츠에_자막_기본_스타일을_적용하고_렌더링한_ASS를_버전에_보관한다() throws Exception {
+
+        ChatFileRepository chatFileRepository = mock(ChatFileRepository.class);
+        VideoShortsHighlightSelector highlightSelector = mock(VideoShortsHighlightSelector.class);
+        VideoShortsSubtitleGenerator subtitleGenerator = mock(VideoShortsSubtitleGenerator.class);
+        VideoShortsClipGenerator clipGenerator = mock(VideoShortsClipGenerator.class);
+        VideoShortsTitleGenerator titleGenerator = mock(VideoShortsTitleGenerator.class);
+        VideoEditProjectRepository projectRepository = mock(VideoEditProjectRepository.class);
+        VideoEditVersionRepository versionRepository = mock(VideoEditVersionRepository.class);
+        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+        VideoSettingsService videoSettingsService = mock(VideoSettingsService.class);
+
+        VideoShortsGenerator generator = new VideoShortsGenerator(
+                chatFileRepository,
+                highlightSelector,
+                subtitleGenerator,
+                clipGenerator,
+                titleGenerator,
+                projectRepository,
+                versionRepository,
+                new TransactionTemplate(transactionManager),
+                mock(VideoFontService.class),
+                new VideoAssStyleService(),
+                videoSettingsService,
+                new ObjectMapper()
+        );
+
+        Path videoPath = tempDirectory.resolve("source.mp4");
+        Path generatedAss = Files.writeString(
+                tempDirectory.resolve("source.ass"),
+                VideoAssStyleServiceTest.DEFAULT_ASS
+        );
+        Path output = tempDirectory.resolve("shorts.mp4");
+
+        ChatFile file = new ChatFile(
+                "room",
+                "source.mp4",
+                "source.mp4",
+                videoPath.toString(),
+                "video/mp4",
+                "mp4",
+                100L
+        );
+
+        VideoHighlightSegment segment =
+                new VideoHighlightSegment(0, 30_000, "segment");
+
+        VideoSubtitleStyle subtitleStyle = VideoAssStyleServiceTest.CUSTOM_STYLE;
+
+        when(chatFileRepository.findById(file.getId())).thenReturn(Optional.of(file));
+        when(videoSettingsService.getTitleStyle()).thenReturn(VideoTitleStyle.defaults());
+        when(videoSettingsService.getSubtitleStyle()).thenReturn(subtitleStyle);
+        when(highlightSelector.selectCandidates(file.getId())).thenReturn(List.of(segment));
+        when(highlightSelector.selectFromCandidates(
+                eq(file.getId()), eq(30_000L), anyList(), anyList()
+        )).thenReturn(segment);
+        when(titleGenerator.generate(any(VideoHighlightSegment.class))).thenReturn("title");
+        when(subtitleGenerator.prepare(file.getId(), videoPath, 0L, 30_000L))
+                .thenReturn(new VideoShortsSubtitleGenerator.PreparedShorts(0, 30_000, generatedAss));
+        when(transactionManager.getTransaction(any()))
+                .thenAnswer(invocation -> new SimpleTransactionStatus());
+        when(projectRepository.saveAndFlush(any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        AtomicReference<String> renderedAss = new AtomicReference<>();
+        AtomicReference<Path> renderedPath = new AtomicReference<>();
+
+        when(clipGenerator.generate(
+                eq(videoPath), any(VideoHighlightSegment.class), any(Path.class),
+                eq("source.mp4"), eq("title"), isNull(), isNull(), isNull(),
+                eq(VideoTitleStyle.defaults())
+        )).thenAnswer(invocation -> {
+            Path path = invocation.getArgument(2);
+            renderedPath.set(path);
+            renderedAss.set(Files.readString(path));
+            return output;
+        });
+
+        assertThat(generator.generate(file.getId(), 30_000L, 1)).containsExactly(output);
+
+        verify(videoSettingsService).getSubtitleStyle();
+
+        ArgumentCaptor<VideoEditVersion> captor =
+                ArgumentCaptor.forClass(VideoEditVersion.class);
+        verify(versionRepository).saveAndFlush(captor.capture());
+
+        Path archivedAss = Path.of(captor.getValue().getSubtitlePath());
+
+        assertThat(renderedAss.get()).contains(
+                "Style: Shorts,Malgun Gothic,100,&H00332211,&H00332211,&H80665544,&HBF998877,-1,0,0,0,100,100,0,0,4,3.5,4,2,85,85,620,1"
+        );
+        assertThat(Files.readString(archivedAss)).isEqualTo(renderedAss.get());
+        assertThat(archivedAss).isNotEqualTo(renderedPath.get());
+        assertThat(renderedPath.get()).doesNotExist();
+        verify(subtitleGenerator).cleanup(generatedAss);
+    }
+
 }
