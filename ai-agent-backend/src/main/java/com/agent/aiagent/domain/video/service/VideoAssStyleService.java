@@ -89,6 +89,8 @@ public class VideoAssStyleService {
                         throw new IllegalArgumentException("ASS Style 필드 수가 일치하지 않습니다.");
                     }
 
+                    values[0] = values[0].trim();
+
                     String textColor = toAssColor(style.color(), 1.0);
                     boolean hasBackground = style.backgroundOpacity() > 0;
 
