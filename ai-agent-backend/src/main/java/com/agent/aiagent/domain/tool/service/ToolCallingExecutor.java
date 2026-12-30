@@ -152,10 +152,8 @@ public class ToolCallingExecutor {
 
         List<ChatSource> safeSources =
                 sources == null
-                        ? List.of()
-                        : List.copyOf(
-                        sources
-                );
+                        ? new ArrayList<>()
+                        : new ArrayList<>(sources);
 
         List<ChatModelTool> originalTools = chatModelRequest.tools();
         boolean presetLookup = policy.lookup();
@@ -708,6 +706,13 @@ public class ToolCallingExecutor {
                             response.toolCalls(),
                             toolExecutionContext
                     );
+            // Collect only real web search results from this request. Keep existing file-source indices stable.
+            for (int index = 0; index < Math.min(response.toolCalls().size(), toolResults.size()); index++) {
+                if ("web_search".equals(response.toolCalls().get(index).name())) {
+                    WebSearchSources.append(safeSources, toolResults.get(index));
+                }
+            }
+
             if (toolResults.stream().anyMatch(result -> result == null || !result.success())) {
                 request.suppressAutoTitle();
             }

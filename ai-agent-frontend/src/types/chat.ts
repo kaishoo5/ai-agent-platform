@@ -27,6 +27,9 @@ export interface ChatSource {
     startMillis: number | null;
     endMillis: number | null;
     chunkId?: string | null;
+    url?: string | null;
+    title?: string | null;
+    snippet?: string | null;
 }
 
 export interface SourcePreview {

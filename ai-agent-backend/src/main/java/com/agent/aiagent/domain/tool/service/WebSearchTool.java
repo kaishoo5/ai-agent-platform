@@ -179,7 +179,8 @@ public class WebSearchTool implements AgentTool {
             );
 
             return ToolResult.success(
-                    content
+                    content,
+                    Map.of(WebSearchSources.METADATA_KEY, results.stream().map(WebSearchSources::from).toList())
             );
         } catch (Exception exception) {
             log.error(
@@ -333,7 +334,7 @@ public class WebSearchTool implements AgentTool {
                             .append(" =====\n");
 
                     content.append("TITLE: ")
-                            .append(result.title())
+                            .append(result.title() == null ? "" : result.title())
                             .append("\n");
 
                     content.append("URL: ")
@@ -341,7 +342,7 @@ public class WebSearchTool implements AgentTool {
                             .append("\n");
 
                     content.append("CONTENT:\n")
-                            .append(result.content())
+                            .append(result.content() == null ? "" : result.content())
                             .append("\n");
 
                     content.append("RELEVANCE_SCORE: ")
