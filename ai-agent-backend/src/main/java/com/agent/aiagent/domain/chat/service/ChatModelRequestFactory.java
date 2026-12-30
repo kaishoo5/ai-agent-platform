@@ -8,6 +8,7 @@ import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
 import com.agent.aiagent.domain.tool.service.ToolRegistry;
 import com.agent.aiagent.provider.chat.*;
+import com.agent.aiagent.settings.service.VideoStylePresetService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -38,6 +39,7 @@ public class ChatModelRequestFactory {
     private final ToolRegistry toolRegistry;
     private final ChatFileRepository chatFileRepository;
     private final ChatModelToolMapper chatModelToolMapper;
+    private final VideoStylePresetService videoStylePresetService;
 
     public ChatModelRequest create(
             ChatRequest request
@@ -60,11 +62,28 @@ public class ChatModelRequestFactory {
             ChatRequest request,
             AgentProgressReporter progressReporter
     ) {
-        boolean fontListRequest =
-                detectVideoFontListRequest(request);
+        VideoPresetIntent presetIntent = VideoPresetIntent.analyze(request, videoStylePresetService::listNames);
+
+        boolean presetRequest = presetIntent.kind() != VideoPresetIntent.Kind.OTHER;
+        boolean presetGenerationRequest = presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED
+                || presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_DEFAULT;
+
+        boolean presetLookupRequest = presetIntent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
+                || presetIntent.kind() == VideoPresetIntent.Kind.LOOKUP_DETAIL;
+
+        boolean presetNonExecutionRequest = presetIntent.kind() == VideoPresetIntent.Kind.AMBIGUOUS
+                || presetIntent.kind() == VideoPresetIntent.Kind.MANAGEMENT;
+
+        String question = VideoPresetIntent.latestQuestion(request);
+        VideoPresetIntent.OutputSelection output = VideoPresetIntent.outputSelection(question);
+        boolean contrastedOutput = output.contrasted() && !output.ambiguous();
+        boolean otherVideoRequest = VideoPresetIntent.requestsOtherVideo(question);
+
+        boolean fontListRequest = !presetRequest && !otherVideoRequest && !contrastedOutput
+                && detectVideoFontListRequest(request);
 
         ChatAttachmentContext attachmentContext =
-                fontListRequest
+                fontListRequest || presetLookupRequest || presetNonExecutionRequest
                         ? new ChatAttachmentContext(
                         List.of(),
                         List.of()
@@ -77,15 +96,26 @@ public class ChatModelRequestFactory {
                         attachmentContext.documentFileIds()
                 );
 
-        String videoToolName =
-                fontListRequest
-                        ? "video_font_list"
-                        : detectGifShortsGenerationTool(
+        String videoToolName = presetLookupRequest
+                ? "video_style_preset_lookup"
+                : presetGenerationRequest
+                ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
+                        ? "video_shorts_generate" : null)
+                : contrastedOutput
+                ? (hasVideoAttachment(request, attachmentContext.documentFileIds())
+                        ? output.toolName() : null)
+                : otherVideoRequest
+                ? detectVideoGenerationTool(request, attachmentContext.documentFileIds())
+                : fontListRequest
+                ? "video_font_list"
+                : presetNonExecutionRequest
+                ? null
+                : detectGifShortsGenerationTool(
                         request,
                         attachmentContext.documentFileIds()
                 );
 
-        if (videoToolName == null) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput) {
 
             videoToolName = detectExplicitShortsGenerationTool(
                     request,
@@ -93,11 +123,15 @@ public class ChatModelRequestFactory {
             );
         }
 
-        if (videoToolName == null) {
+        if (videoToolName == null
+                && !presetNonExecutionRequest
+                && !presetGenerationRequest
+                && !otherVideoRequest
+                && !contrastedOutput) {
             videoToolName = detectVideoEditTool(request);
         }
 
-        if (videoToolName == null) {
+        if (videoToolName == null && !presetNonExecutionRequest && !presetGenerationRequest && !otherVideoRequest && !contrastedOutput) {
 
             videoToolName = detectVideoGenerationTool(
                     request,
@@ -105,7 +139,13 @@ public class ChatModelRequestFactory {
             );
         }
 
+        if (presetGenerationRequest && !"video_shorts_generate".equals(videoToolName)) {
+            videoToolName = null;
+        }
+
         final String selectedVideoToolName = videoToolName;
+        boolean missingPresetGenerationSource = (presetGenerationRequest || contrastedOutput)
+                && selectedVideoToolName == null;
 
         boolean textOnlyVideoTool =
                 selectedVideoToolName != null
@@ -114,7 +154,8 @@ public class ChatModelRequestFactory {
                         "video_summary_generate",
                         "drama_summary_generate",
                         "video_edit",
-                        "video_font_list"
+                        "video_font_list",
+                        "video_style_preset_lookup"
                 ).contains(selectedVideoToolName);
 
         List<String> effectiveImages =
@@ -147,6 +188,11 @@ public class ChatModelRequestFactory {
         List<ChatModelTool> tools =
                 toolRegistry.getSpecifications()
                         .stream()
+                        .filter(specification ->
+                                !presetNonExecutionRequest && !missingPresetGenerationSource
+                        )
+                        .filter(specification -> !otherVideoRequest
+                                || !"video_shorts_generate".equals(specification.name()))
                         .filter(specification ->
                                 (selectedVideoToolName != null
                                         ? selectedVideoToolName.equals(specification.name())
@@ -189,7 +235,39 @@ public class ChatModelRequestFactory {
 
         if (videoToolName != null) {
             List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
-            if ("video_font_list".equals(videoToolName)) {
+            if (otherVideoRequest || contrastedOutput) {
+                directedMessages.add(new ChatModelMessage("system", """
+                        현재 요청의 최종 영상 종류만 생성하세요.
+                        부정되거나 대체된 영상 종류 및 그 옵션은 사용하지 마세요.
+                        """));
+            }
+
+            if ("video_style_preset_lookup".equals(videoToolName)) {
+
+                directedMessages.add(new ChatModelMessage("system", """
+                        [현재 요청의 영상 스타일 프리셋 조회]
+
+                        저장된 실제 영상 스타일 프리셋 정보를 조회하는 요청입니다.
+                        반드시 video_style_preset_lookup 도구를 한 번 호출하세요.
+                        목록 조회는 presetName을 생략하세요.
+                        특정 프리셋 조회는 사용자가 지정한 정확한 이름을 원문 그대로 전달하세요.
+                        예: "드라마 프리셋 설정값 알려줘" → {"presetName":"드라마"}.
+                        사용자가 명시한 이름 자체에 프리셋이라는 단어가 포함된 경우에는 그대로 유지하세요.
+                        이름을 임의로 변경하거나 번역하지 마세요.
+                        실제 도구 결과만 답변에 사용하고 이름, 폰트, 스타일 값을 추측하지 마세요.
+                        결과가 없거나 실패하면 그 내용을 그대로 안내하세요.
+                        다른 프리셋으로 대체하거나 실패한 요청을 재시도하지 마세요.
+                        영상 생성, 편집 또는 프리셋 생성·수정·삭제는 수행하지 마세요.
+                        """));
+
+                directedMessages.add(new ChatModelMessage(
+                        "system",
+                        presetIntent.kind() == VideoPresetIntent.Kind.LOOKUP_LIST
+                                ? "현재 요청은 전체 목록 조회입니다. presetName을 생략하세요."
+                                : "현재 요청은 상세 이름 조회입니다. 사용자가 지정한 정확한 이름을 presetName으로 전달하세요."
+                ));
+
+            } else if ("video_font_list".equals(videoToolName)) {
 
                 directedMessages.add(
                         new ChatModelMessage(
@@ -429,6 +507,28 @@ public class ChatModelRequestFactory {
                                 - GIF 합성을 요청하지 않았다면
                                   gifFileId를 전달하지 마세요.
                                   
+                                [영상 스타일 프리셋 적용 규칙]
+
+                                - 사용자가 저장된 프리셋을 명시적으로 적용해 새 쇼츠를 생성하라고 요청하면
+                                  video_shorts_generate 도구에 presetName을 원문 그대로 전달하세요.
+                                - 프리셋의 폰트 및 스타일은 Backend에서 실제 저장된 값으로 조회합니다.
+                                - 생성 전에 별도의 프리셋 목록 조회나 상세 조회를 호출할 필요는 없습니다.
+                                - 프리셋 이름 또는 스타일 JSON을 추측하거나 만들어내지 마세요.
+                                - 자연어의 요청 대상, 개수, 장면 선택 조건과 프리셋 이름을 구분하세요.
+                                - presetName에는 실제로 지칭한 이름만 넣고, 원본 영상 설명이나 앞선 요청 절은 넣지 마세요.
+                                - 예: "이 영상에서 재밌는 장면 3개 뽑아서 예능 프리셋으로 쇼츠 만들어줘"
+                                  → presetName="예능", count=3.
+                                - 부정된 작업이나 프리셋, 모호한 요청은 실행하지 말고 필요한 내용을 확인하세요.
+                                - 예: "예능 프리셋으로 쇼츠 만들지 말고 요약 영상 만들어줘"는 쇼츠 생성 요청이 아닙니다.
+                                - 사용자가 명시한 이름 자체에 프리셋이라는 단어가 포함된 경우에만 이를 유지하세요.
+                                - 프리셋을 지정하지 않은 요청 또는 프리셋 없이 생성하라는 요청은 presetName을 반드시 생략하세요.
+                                - 프리셋 사용을 요청했지만 정확한 이름이 없는 경우 이름을 확인하세요.
+                                - 사용자가 명시적으로 지정한 폰트 인자만 필요에 따라 함께 전달하세요.
+                                - 폰트 변경을 요청했지만 원하는 이름을 지정하지 않았다면 먼저 폰트 이름을 확인하세요.
+                                - 프리셋을 찾지 못했거나 적용에 실패하면 실제 오류를 안내하세요.
+                                - 그때 presetName을 제거하거나 다른 프리셋으로 대체해 재시도하지 마세요.
+                                - 프리셋 생성·수정·삭제는 설정 화면에서만 가능하고 채팅에서 수행하지 않습니다.
+
                                 [쇼츠 폰트 적용 규칙]
                                 
                                   - titleFont는 쇼츠 상단 제목에 사용할 폰트이다.
@@ -485,7 +585,55 @@ public class ChatModelRequestFactory {
                                 """
                         )
                 );
+
+                if (presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_DEFAULT) {
+                    directedMessages.add(new ChatModelMessage(
+                            "system",
+                            "현재 요청은 프리셋 없이 기본 스타일로 생성하는 요청입니다. presetName을 반드시 생략하세요."
+                    ));
+                } else if (presetIntent.kind() == VideoPresetIntent.Kind.GENERATE_NAMED) {
+                    directedMessages.add(new ChatModelMessage(
+                            "system",
+                            "현재 요청은 지정된 프리셋으로 생성하는 요청입니다. 제외한 이름이 아닌 최종 적용 이름을 presetName에 전달하세요."
+                    ));
+                }
             }
+            messages = List.copyOf(directedMessages);
+        }
+
+        if (presetNonExecutionRequest) {
+
+            List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
+
+            directedMessages.add(new ChatModelMessage("system", """
+                    [영상 스타일 프리셋 기능 범위]
+
+                    프리셋 생성·이름 변경·덮어쓰기·삭제는 설정 화면에서만 가능합니다.
+                    채팅에서 프리셋이나 기본 스타일 설정을 임의로 변경하지 마세요.
+                    기존 영상에 프리셋 전체를 적용하는 편집은 지원하지 않습니다.
+                    프리셋은 영상 스타일 조회 또는 새 쇼츠 생성에만 사용합니다.
+                    요청이 불명확하면 사용자가 원하는 작업을 확인하세요.
+                    """));
+
+            if (presetIntent.kind() == VideoPresetIntent.Kind.AMBIGUOUS) {
+                directedMessages.add(new ChatModelMessage(
+                        "system",
+                        "프리셋 이름 또는 요청이 명확하지 않습니다. 실제 이름과 원하는 작업을 사용자에게 확인하세요."
+                ));
+            }
+
+            messages = List.copyOf(directedMessages);
+
+        } else if (presetGenerationRequest && videoToolName == null) {
+
+            List<ChatModelMessage> directedMessages = new ArrayList<>(messages);
+
+            directedMessages.add(new ChatModelMessage("system", """
+                    새 쇼츠 생성에 저장된 프리셋을 사용할 때 presetName은 사용자가 지정한 원문입니다.
+                    원본 영상 파일 ID가 실제로 확인되지 않으면 먼저 원본 영상을 요청하세요.
+                    다른 프리셋 또는 기본 스타일로 자동 대체하지 마세요.
+                    """));
+
             messages = List.copyOf(directedMessages);
         }
 
@@ -855,7 +1003,9 @@ public class ChatModelRequestFactory {
             return null;
         }
 
-        String normalized = question.toLowerCase(Locale.ROOT);
+        String normalized = (VideoPresetIntent.requestsOtherVideo(question)
+                ? VideoPresetIntent.routingQuestion(question)
+                : question).toLowerCase(Locale.ROOT);
         boolean creation = normalized.contains("만들") || normalized.contains("생성")
                 || normalized.contains("제작") || normalized.contains("편집")
                 || normalized.contains("create") || normalized.contains("generate");
@@ -863,22 +1013,7 @@ public class ChatModelRequestFactory {
             return null;
         }
 
-        boolean hasVideo = false;
-        for (String fileId : fileIds) {
-            if (fileId == null || fileId.isBlank()) {
-                continue;
-            }
-            ChatFile file = chatFileRepository.findByIdAndRoomId(fileId, request.getRoomId()).orElse(null);
-            if (file == null || file.getExtension() == null) {
-                continue;
-            }
-            String extension = file.getExtension().trim().toLowerCase(Locale.ROOT);
-            if (Set.of("mp4", "mkv", "mov", "avi", "webm", "m4v").contains(extension)) {
-                hasVideo = true;
-                break;
-            }
-        }
-        if (!hasVideo) {
+        if (!hasVideoAttachment(request, fileIds)) {
             return null;
         }
 
@@ -892,6 +1027,28 @@ public class ChatModelRequestFactory {
             return "video_summary_generate";
         }
         return null;
+    }
+
+    private boolean hasVideoAttachment(ChatRequest request, List<String> fileIds) {
+
+        if (request == null || fileIds == null || fileIds.isEmpty()) {
+            return false;
+        }
+
+        for (String fileId : fileIds) {
+            if (fileId == null || fileId.isBlank()) {
+                continue;
+            }
+            ChatFile file = chatFileRepository.findByIdAndRoomId(fileId, request.getRoomId()).orElse(null);
+            if (file == null || file.getExtension() == null) {
+                continue;
+            }
+            String extension = file.getExtension().trim().toLowerCase(Locale.ROOT);
+            if (Set.of("mp4", "mkv", "mov", "avi", "webm", "m4v").contains(extension)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasZipAttachment(
@@ -945,6 +1102,11 @@ public class ChatModelRequestFactory {
         }
 
         return false;
+    }
+
+    public static boolean requiresNamedVideoPreset(ChatRequest request) {
+
+        return VideoPresetIntent.analyze(request).kind() == VideoPresetIntent.Kind.GENERATE_NAMED;
     }
 
     private boolean detectVideoFontListRequest(

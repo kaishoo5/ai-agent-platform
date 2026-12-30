@@ -11,7 +11,9 @@ import com.agent.aiagent.domain.video.repository.VideoEditVersionRepository;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
 import com.agent.aiagent.domain.video.model.VideoGifOverlay;
 import com.agent.aiagent.domain.video.model.VideoFont;
+import com.agent.aiagent.settings.dto.VideoStylePresetResponse;
 import com.agent.aiagent.settings.service.VideoSettingsService;
+import com.agent.aiagent.settings.service.VideoStylePresetService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,7 @@ public class VideoShortsGenerator {
     private final VideoFontService videoFontService;
     private final VideoAssStyleService videoAssStyleService;
     private final VideoSettingsService videoSettingsService;
+    private final VideoStylePresetService videoStylePresetService;
 
     private final ObjectMapper objectMapper;
 
@@ -170,6 +173,38 @@ public class VideoShortsGenerator {
             String titleFont,
             String subtitleFont
     ) {
+        return generate(
+                fileId,
+                targetDurationMillis,
+                count,
+                title,
+                gifFileId,
+                gifWidth,
+                gifPosition,
+                gifStartSeconds,
+                gifEndSeconds,
+                gifLoop,
+                titleFont,
+                subtitleFont,
+                null
+        );
+    }
+
+    public List<Path> generate(
+            String fileId,
+            long targetDurationMillis,
+            int count,
+            String title,
+            String gifFileId,
+            int gifWidth,
+            String gifPosition,
+            double gifStartSeconds,
+            double gifEndSeconds,
+            boolean gifLoop,
+            String titleFont,
+            String subtitleFont,
+            String presetName
+    ) {
         if (!StringUtils.hasText(fileId)) {
             throw new IllegalArgumentException(
                     "fileId가 없습니다."
@@ -207,18 +242,61 @@ public class VideoShortsGenerator {
                 gifLoop
         );
 
-        // 사용자 지정 폰트 및 영상 기본 설정을 적용한다.
-        VideoFont selectedTitleFont =
-                resolveFont(
-                        titleFont,
-                        videoSettingsService.getTitleFont()
-                );
+        // 생성 요청 단위로 스타일과 폰트를 확정하여 모든 쇼츠에 동일하게 적용한다.
+        final VideoFont selectedTitleFont;
+        final VideoFont selectedSubtitleFont;
+        final VideoTitleStyle initialTitleStyle;
+        final VideoSubtitleStyle initialSubtitleStyle;
 
-        VideoFont selectedSubtitleFont =
-                resolveFont(
-                        subtitleFont,
-                        videoSettingsService.getSubtitleFont()
-                );
+        if (presetName != null) {
+
+            VideoStylePresetResponse preset =
+                    videoStylePresetService.requireByName(presetName);
+
+            List<VideoFont> availableFonts = (
+                    !StringUtils.hasText(titleFont)
+                            && StringUtils.hasText(preset.titleFont())
+                    || !StringUtils.hasText(subtitleFont)
+                            && StringUtils.hasText(preset.subtitleFont())
+            )
+                    ? videoFontService.listFonts()
+                    : List.of();
+
+            selectedTitleFont = resolvePresetFont(
+                    titleFont,
+                    preset.titleFont(),
+                    "제목",
+                    availableFonts
+            );
+
+            selectedSubtitleFont = resolvePresetFont(
+                    subtitleFont,
+                    preset.subtitleFont(),
+                    "자막",
+                    availableFonts
+            );
+
+            initialTitleStyle = preset.titleStyle();
+            initialSubtitleStyle = preset.subtitleStyle();
+
+        } else {
+
+            selectedTitleFont = resolveFont(
+                    titleFont,
+                    videoSettingsService.getTitleFont()
+            );
+
+            selectedSubtitleFont = resolveFont(
+                    subtitleFont,
+                    videoSettingsService.getSubtitleFont()
+            );
+
+            initialTitleStyle = videoSettingsService.getTitleStyle();
+            initialSubtitleStyle = videoSettingsService.getSubtitleStyle();
+        }
+
+        final String initialTitleStyleJson =
+                objectMapper.writeValueAsString(initialTitleStyle);
 
         log.info(
                 "쇼츠 폰트 설정 완료. titleFont={}, subtitleFont={}",
@@ -267,16 +345,6 @@ public class VideoShortsGenerator {
 
         List<Path> outputPaths =
                 new ArrayList<>();
-
-        // 신규 생성 요청의 제목 스타일을 최초 버전에 함께 보존한다.
-        final VideoTitleStyle initialTitleStyle =
-                videoSettingsService.getTitleStyle();
-
-        final String initialTitleStyleJson =
-                objectMapper.writeValueAsString(initialTitleStyle);
-
-        final VideoSubtitleStyle initialSubtitleStyle =
-                videoSettingsService.getSubtitleStyle();
 
         for (
                 int index = 0;
@@ -514,6 +582,37 @@ public class VideoShortsGenerator {
         );
 
         return outputPaths;
+    }
+
+    private VideoFont resolvePresetFont(
+            String requestedFont,
+            String presetFont,
+            String fontType,
+            List<VideoFont> availableFonts
+    ) {
+
+        if (StringUtils.hasText(requestedFont)) {
+
+            return videoFontService.requireFont(requestedFont.trim());
+        }
+
+        // 프리셋의 빈 폰트는 시스템 기본 폰트이며 Settings로 대체하지 않는다.
+        if (!StringUtils.hasText(presetFont)) {
+
+            return null;
+        }
+
+        String postScriptName = presetFont.trim();
+
+        return availableFonts.stream()
+                .filter(font ->
+                        postScriptName.equalsIgnoreCase(font.postScriptName())
+                )
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "프리셋 " + fontType + " 폰트가 설치되어 있지 않습니다: "
+                                + postScriptName
+                ));
     }
 
     private VideoFont resolveFont(

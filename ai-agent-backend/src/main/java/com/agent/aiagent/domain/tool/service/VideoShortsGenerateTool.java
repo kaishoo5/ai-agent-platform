@@ -46,7 +46,14 @@ public class VideoShortsGenerateTool implements AgentTool {
                             + "해당 폰트 파라미터를 반드시 생략합니다. "
                             + "이전 대화, 대화 요약, Agent Memory에 포함된 폰트를 "
                             + "현재 요청에 임의로 재사용하지 않습니다. "
-                            + "기본 폰트 선택은 Backend의 영상 설정에서 처리합니다. "
+                            + "사용자가 현재 요청에서 저장된 스타일 프리셋의 이름을 "
+                            + "명시한 경우에만 presetName에 이름 원문을 전달합니다. "
+                            + "기본 스타일 사용을 요청하거나 프리셋 이름을 지정하지 않으면 반드시 생략합니다. "
+                            + "이전 대화나 Agent Memory에서 프리셋 이름을 추측하지 않습니다. "
+                            + "프리셋의 스타일 JSON 또는 폰트 값을 임의로 재구성하지 않습니다. "
+                            + "프리셋과 함께 특정 폰트를 명시적으로 요청한 경우에만 해당 폰트 파라미터를 전달합니다. "
+                            + "프리셋 검증 오류 시 프리셋을 생략해 다시 호출하지 않습니다. "
+                            + "프리셋 및 기본 스타일 선택은 Backend에서 처리합니다. "
                             + "제목 폰트와 자막 폰트를 서로 혼동하지 않습니다.",
                     Map.ofEntries(
                             Map.entry(
@@ -147,6 +154,17 @@ public class VideoShortsGenerateTool implements AgentTool {
                                     )
                             ),
                             Map.entry(
+                                    "presetName",
+                                    new ToolParameter(
+                                            "string",
+                                            "현재 사용자 요청에서 명시적으로 지정한 저장된 스타일 프리셋 이름 원문. "
+                                                    + "이름만 전달하며 스타일이나 폰트 값을 추측하지 않는다. "
+                                                    + "이름이 없거나 기본 스타일 사용을 요청하면 생략한다. "
+                                                    + "이전 대화 및 Agent Memory의 이름을 임의로 재사용하지 않는다.",
+                                            false
+                                    )
+                            ),
+                            Map.entry(
                                     "subtitleFont",
                                     new ToolParameter(
                                             "string",
@@ -234,6 +252,21 @@ public class VideoShortsGenerateTool implements AgentTool {
                         "subtitleFont"
                 );
 
+        Object presetNameValue =
+                arguments.get("presetName");
+
+        String presetName = null;
+
+        if (presetNameValue != null) {
+            if (!(presetNameValue instanceof String name) || name.trim().isBlank()) {
+                return ToolResult.failure(
+                        "프리셋 이름은 비어 있지 않은 문자열이어야 합니다."
+                );
+            }
+
+            presetName = name.trim();
+        }
+
         try {
             long targetDurationMillis =
                     Math.multiplyExact(
@@ -247,13 +280,14 @@ public class VideoShortsGenerateTool implements AgentTool {
                     );
 
             log.info(
-                    "Video Shorts Generate Tool 실행 시작. fileId={}, durationSeconds={}, count={}, title={}, titleFont={}, subtitleFont={}",
+                    "Video Shorts Generate Tool 실행 시작. fileId={}, durationSeconds={}, count={}, title={}, titleFont={}, subtitleFont={}, presetName={}",
                     fileId,
                     durationSeconds,
                     targetCount,
                     title,
                     titleFont,
-                    subtitleFont
+                    subtitleFont,
+                    presetName
             );
 
             String gifFileId =
@@ -285,20 +319,36 @@ public class VideoShortsGenerateTool implements AgentTool {
                     );
 
             List<Path> outputPaths =
-                    videoShortsGenerator.generate(
-                            fileId,
-                            targetDurationMillis,
-                            targetCount,
-                            title,
-                            gifFileId,
-                            gifWidth,
-                            gifPosition,
-                            gifStartSeconds,
-                            gifEndSeconds,
-                            gifLoop,
-                            titleFont,
-                            subtitleFont
-                    );
+                    presetName == null
+                            ? videoShortsGenerator.generate(
+                                    fileId,
+                                    targetDurationMillis,
+                                    targetCount,
+                                    title,
+                                    gifFileId,
+                                    gifWidth,
+                                    gifPosition,
+                                    gifStartSeconds,
+                                    gifEndSeconds,
+                                    gifLoop,
+                                    titleFont,
+                                    subtitleFont
+                            )
+                            : videoShortsGenerator.generate(
+                                    fileId,
+                                    targetDurationMillis,
+                                    targetCount,
+                                    title,
+                                    gifFileId,
+                                    gifWidth,
+                                    gifPosition,
+                                    gifStartSeconds,
+                                    gifEndSeconds,
+                                    gifLoop,
+                                    titleFont,
+                                    subtitleFont,
+                                    presetName
+                            );
 
             log.info(
                     "Video Shorts Generate Tool 실행 완료. fileId={}, durationSeconds={}, count={}, outputPaths={}",
