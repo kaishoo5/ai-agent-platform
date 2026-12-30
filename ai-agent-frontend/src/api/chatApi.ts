@@ -7,6 +7,7 @@ import type {
     ChatRoomCreateRequest,
     ChatRoomPinnedUpdateRequest,
     ChatRoomResponse,
+    ChatSearchPage,
     ChatRoomTitleUpdateRequest,
     ChatSource,
     GeneratedFile,
@@ -106,11 +107,24 @@ function parseSources(
     }
 }
 
-export async function getChatRoom(roomId: string): Promise<ChatRoomResponse> {
+export async function getChatRoom(roomId: string, signal?: AbortSignal): Promise<ChatRoomResponse> {
     const response = await chatApi.get<ChatRoomResponse>(
         `/rooms/${encodeURIComponent(roomId)}`,
-        {timeout: 5000},
+        {timeout: 5000, signal},
     );
+    return response.data;
+}
+
+export async function searchChatRooms(
+    query: string,
+    page: number,
+    signal: AbortSignal,
+): Promise<ChatSearchPage> {
+    const response = await chatApi.get<ChatSearchPage>("/rooms/search", {
+        params: {query, page, size: 20},
+        signal,
+        timeout: 15000,
+    });
     return response.data;
 }
 
@@ -159,9 +173,11 @@ export async function updateChatRoomPinned(
 
 export async function getChatRoomMessages(
     roomId: string,
+    signal?: AbortSignal,
 ): Promise<ChatMessage[]> {
     const response = await chatApi.get<ChatMessageResponse[]>(
         `/rooms/${roomId}/messages`,
+        {signal},
     );
 
     return response.data.map((message) => ({
@@ -294,6 +310,7 @@ export interface FileAnalysisStep {
 
 export async function getChatFiles(
     roomId: string,
+    signal?: AbortSignal,
 ): Promise<ChatFileResponse[]> {
 
     const response =
@@ -303,6 +320,7 @@ export async function getChatFiles(
                 params: {
                     roomId,
                 },
+                signal,
             },
         );
 

@@ -68,6 +68,23 @@ export interface ChatRoomResponse {
     updatedAt: string;
 }
 
+export interface ChatSearchHit {
+    roomId: string;
+    title: string;
+    titleMatched: boolean;
+    messageId: string | null;
+    messageRole: string | null;
+    preview: string | null;
+    lastConversationAt: string;
+}
+
+export interface ChatSearchPage {
+    items: ChatSearchHit[];
+    page: number;
+    size: number;
+    hasMore: boolean;
+}
+
 export interface ChatRoomCreateRequest {
     title: string;
 }

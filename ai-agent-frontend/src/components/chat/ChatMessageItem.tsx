@@ -11,6 +11,7 @@ import VideoResultCard from "./VideoResultCard";
 import GeneratedFileCard from "./GeneratedFileCard.tsx";
 
 interface ChatMessageItemProps {
+    isSearchHit?: boolean;
     message: ChatMessage;
     isLastAssistant: boolean;
     isGenerating: boolean;
@@ -230,6 +231,7 @@ function CodeBlock({
 
 function ChatMessageItem({
                              message,
+                             isSearchHit,
                              isLastAssistant,
                              isGenerating,
                              executionSteps,
@@ -342,11 +344,8 @@ function ChatMessageItem({
 
     return (
         <article
-            className={
-                isUser
-                    ? "message-item user"
-                    : "message-item assistant"
-            }
+            id={`chat-message-${message.id}`}
+            className={`message-item ${isUser ? "user" : "assistant"}${isSearchHit ? " chat-search-highlight" : ""}`}
         >
             <div className="message-row">
                 {!isUser && (

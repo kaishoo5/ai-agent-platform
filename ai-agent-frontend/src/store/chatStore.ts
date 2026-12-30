@@ -11,7 +11,7 @@ import {
     updateChatRoomPinned,
     updateChatRoomTitle,
 } from "../api/chatApi";
-import type {ChatFile, ChatMessage, ChatRoom, ChatSource, VideoSummaryResult,} from "../types/chat";
+import type {ChatFile, ChatMessage, ChatRoom, ChatSearchHit, ChatSource, VideoSummaryResult,} from "../types/chat";
 
 const ACTIVE_ROOM_STORAGE_KEY =
     "ai-agent-active-room-id";
@@ -32,7 +32,19 @@ const titleRefreshes = new Set<string>();
 const titlePending = (room: ChatRoom | undefined) =>
     room?.titleState === "ELIGIBLE" || room?.titleState === "RUNNING";
 
+interface SearchTarget {
+    roomId: string;
+    messageId: string;
+    token: number;
+}
+
+let searchToken = 0;
+
 interface ChatStore {
+    searchTarget: SearchTarget | null;
+    clearSearchTarget: (token: number) => void;
+    openSearchResult: (hit: ChatSearchHit, signal: AbortSignal) => Promise<boolean>;
+
     watchAutoTitle: (roomId: string) => Promise<void>;
 
     rooms: ChatRoom[];
@@ -160,6 +172,55 @@ export const useChatStore = create<ChatStore>((
     set,
     get,
 ) => ({
+    searchTarget: null,
+
+    clearSearchTarget: (token) => {
+        if (get().searchTarget?.token === token) {
+            set({searchTarget: null});
+        }
+    },
+
+    openSearchResult: async (hit, signal) => {
+        const initialRoom = get().rooms.find(room => room.id === hit.roomId);
+        const [response, messages, files] = await Promise.all([
+            getChatRoom(hit.roomId, signal),
+            getChatRoomMessages(hit.roomId, signal),
+            getChatFiles(hit.roomId, signal),
+        ]);
+
+        if (signal.aborted) {
+            return false;
+        }
+        const state = get();
+        const currentRoom = state.rooms.find(room => room.id === hit.roomId);
+        // A room deleted locally while loading must never be reinserted.
+        if (initialRoom && !currentRoom) {
+            return false;
+        }
+        if (hit.messageId && !messages.some(message => message.id === hit.messageId)) {
+            throw new Error("검색된 메시지가 삭제되거나 변경되었습니다.");
+        }
+        const preserveMessages = currentRoom && (
+            state.generatingRoomId === hit.roomId || currentRoom.messages !== initialRoom?.messages
+        );
+        const preserveFiles = currentRoom && currentRoom.files !== initialRoom?.files;
+        const room: ChatRoom = {
+            ...response,
+            messages: preserveMessages ? currentRoom.messages : messages,
+            files: preserveFiles ? currentRoom.files : files,
+        };
+
+        set({
+            rooms: currentRoom
+                ? state.rooms.map(existing => existing.id === room.id ? room : existing)
+                : [room, ...state.rooms],
+            activeRoomId: room.id,
+            searchTarget: hit.messageId ? {roomId: room.id, messageId: hit.messageId, token: ++searchToken} : null,
+        });
+        localStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, room.id);
+        return true;
+    },
+
     rooms: [],
 
     activeRoomId: null,
@@ -286,8 +347,8 @@ export const useChatStore = create<ChatStore>((
             const rooms: ChatRoom[] = roomResponses.map(
                 (room) => ({
                     ...room,
-                    messages: [],
-                    files: [],
+                    messages: get().rooms.find(existing => existing.id === room.id)?.messages ?? [],
+                    files: get().rooms.find(existing => existing.id === room.id)?.files ?? [],
                 }),
             );
 
@@ -444,6 +505,7 @@ export const useChatStore = create<ChatStore>((
                 ...state.rooms,
             ],
             activeRoomId: room.id,
+            searchTarget: null,
         }));
 
         localStorage.setItem(
@@ -465,9 +527,12 @@ export const useChatStore = create<ChatStore>((
             return;
         }
 
-        set({
+        const initialRoom = get().rooms.find(room => room.id === roomId);
+        const initialGeneratingRoomId = get().generatingRoomId;
+        set((state) => ({
             activeRoomId: roomId,
-        });
+            searchTarget: state.activeRoomId === roomId ? state.searchTarget : null,
+        }));
 
         localStorage.setItem(
             ACTIVE_ROOM_STORAGE_KEY,
@@ -487,25 +552,19 @@ export const useChatStore = create<ChatStore>((
                 ),
             ]);
 
-            const {
-                isGenerating,
-                activeRoomId,
-            } = get();
-
+            const currentRoom = get().rooms.find(room => room.id === roomId);
             if (
-                !isGenerating
-                || activeRoomId !== roomId
+                currentRoom
+                && initialGeneratingRoomId !== roomId
+                && get().generatingRoomId !== roomId
+                && currentRoom.messages === initialRoom?.messages
             ) {
-                get().replaceMessages(
-                    roomId,
-                    messages,
-                );
+                get().replaceMessages(roomId, messages);
             }
 
-            get().replaceFiles(
-                roomId,
-                files,
-            );
+            if (currentRoom && currentRoom.files === initialRoom?.files) {
+                get().replaceFiles(roomId, files);
+            }
         } catch (error) {
             console.error(
                 "채팅방 데이터를 불러오는 중 오류가 발생했습니다.",
@@ -837,6 +896,9 @@ export const useChatStore = create<ChatStore>((
             const remainingRooms = get().rooms.filter(
                 (room) => room.id !== roomId,
             );
+            if (get().searchTarget?.roomId === roomId) {
+                set({searchTarget: null});
+            }
 
             if (remainingRooms.length === 0) {
                 set({

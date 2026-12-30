@@ -5,10 +5,12 @@ import type {ChatRoom} from "../../types/chat";
 
 interface ChatRoomListProps {
     onRoomSelected?: () => void;
+    onOpenSearch: () => void;
 }
 
 function ChatRoomList({
                           onRoomSelected,
+                          onOpenSearch,
                       }: ChatRoomListProps) {
     const navigate = useNavigate();
 
@@ -30,11 +32,6 @@ function ChatRoomList({
     const [
         editingTitle,
         setEditingTitle,
-    ] = useState("");
-
-    const [
-        searchQuery,
-        setSearchQuery,
     ] = useState("");
 
     const rooms = useChatStore(
@@ -217,24 +214,8 @@ function ChatRoomList({
         }
     };
 
-    const normalizedSearchQuery =
-        searchQuery.trim().toLowerCase();
-
-    const filteredRooms = normalizedSearchQuery
-        ? rooms.filter((room) =>
-            room.title
-                .toLowerCase()
-                .includes(normalizedSearchQuery)
-        )
-        : rooms;
-
-    const pinnedRooms = filteredRooms.filter(
-        (room) => room.pinned,
-    );
-
-    const recentRooms = filteredRooms.filter(
-        (room) => !room.pinned,
-    );
+    const pinnedRooms = rooms.filter((room) => room.pinned);
+    const recentRooms = rooms.filter((room) => !room.pinned);
 
     const renderRoom = (
         room: ChatRoom,
@@ -489,57 +470,19 @@ function ChatRoomList({
                 <span>New chat</span>
             </button>
 
-            <div className="chat-room-search">
-                <span
-                    className="chat-room-search-icon"
-                    aria-hidden="true"
-                >
-                    ⌕
-                </span>
-
-                <input
-                    type="search"
-                    value={searchQuery}
-                    placeholder="채팅 검색..."
-                    aria-label="채팅 검색"
-                    onChange={(event) => {
-                        setSearchQuery(event.target.value);
-                    }}
-                    onKeyDown={(event) => {
-                        if (
-                            event.key === "Escape"
-                            && searchQuery
-                        ) {
-                            event.preventDefault();
-                            setSearchQuery("");
-                        }
-                    }}
-                />
-
-                {searchQuery && (
-                    <button
-                        type="button"
-                        className="chat-room-search-clear"
-                        aria-label="검색어 지우기"
-                        title="검색어 지우기"
-                        onClick={() => {
-                            setSearchQuery("");
-                        }}
-                    >
-                        ×
-                    </button>
-                )}
-            </div>
+            <button
+                type="button"
+                className="chat-search-open-button"
+                onClick={onOpenSearch}
+                aria-label="채팅 검색"
+                title="채팅 검색 (Ctrl+K)"
+            >
+                <span aria-hidden="true">⌕</span>
+                <span>채팅 검색</span>
+                <kbd>Ctrl K</kbd>
+            </button>
 
             <div className="chat-room-list">
-                {normalizedSearchQuery
-                    && filteredRooms.length === 0
-                    && (
-                        <div className="chat-room-search-empty">
-                            검색 결과가 없습니다.
-                        </div>
-                    )}
-
                 {pinnedRooms.length > 0 && (
                     <>
                         <div className="chat-room-header">

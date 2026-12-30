@@ -1,11 +1,25 @@
 import {useEffect, useState,} from "react";
-import {NavLink, Outlet, useLocation,} from "react-router-dom";
+import {NavLink, Outlet, useLocation, useNavigate,} from "react-router-dom";
 
+import ChatSearchDialog from "../components/chat/ChatSearchDialog";
 import ChatRoomList from "../components/chat/ChatRoomList";
 import ThemeToggle from "../components/common/ThemeToggle";
 
 function MainLayout() {
     const location = useLocation();
+    const navigate = useNavigate();
+    const [searchOpen, setSearchOpen] = useState(false);
+
+    useEffect(() => {
+        const handleSearchShortcut = (event: KeyboardEvent): void => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+                event.preventDefault();
+                setSearchOpen(true);
+            }
+        };
+        window.addEventListener("keydown", handleSearchShortcut);
+        return () => window.removeEventListener("keydown", handleSearchShortcut);
+    }, []);
 
     const [chatDrawerPathname, setChatDrawerPathname] =
         useState<string | null>(null);
@@ -14,7 +28,7 @@ function MainLayout() {
         chatDrawerPathname === location.pathname;
 
     useEffect(() => {
-        if (!isChatDrawerOpen) {
+        if (!isChatDrawerOpen || searchOpen) {
             return;
         }
 
@@ -37,7 +51,7 @@ function MainLayout() {
                 handleKeyDown,
             );
         };
-    }, [isChatDrawerOpen]);
+    }, [isChatDrawerOpen, searchOpen]);
 
     const handleChatNavClick = (): void => {
         if (window.innerWidth <= 640) {
@@ -92,7 +106,7 @@ function MainLayout() {
                         </span>
                     </NavLink>
 
-                    <ChatRoomList />
+                    <ChatRoomList onOpenSearch={() => setSearchOpen(true)} />
                 </div>
 
                 <div className="sidebar-footer">
@@ -163,6 +177,7 @@ function MainLayout() {
                         </div>
 
                         <ChatRoomList
+                            onOpenSearch={() => setSearchOpen(true)}
                             onRoomSelected={
                                 handleCloseChatDrawer
                             }
@@ -173,6 +188,17 @@ function MainLayout() {
                         </div>
                     </aside>
                 </>
+            )}
+
+            {searchOpen && (
+                <ChatSearchDialog
+                    onClose={() => setSearchOpen(false)}
+                    onSelected={() => {
+                        setSearchOpen(false);
+                        setChatDrawerPathname(null);
+                        navigate("/");
+                    }}
+                />
             )}
 
             <main className="main-content">
