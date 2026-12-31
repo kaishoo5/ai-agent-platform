@@ -123,24 +123,13 @@ public class AIEditMethodTool implements AgentTool {
                 );
             }
 
-            log.info(
-                    "AI Edit Method Tool 실행 완료. className={}, methodName={}, path={}",
-                    className,
-                    methodName,
-                    path
-            );
+            log.info("AIEditMethodTool event.");
 
             return ToolResult.success(
                     result.message()
             );
         } catch (Exception exception) {
-            log.error(
-                    "AI Edit Method Tool 실행 실패. className={}, methodName={}, path={}",
-                    className,
-                    methodName,
-                    path,
-                    exception
-            );
+            log.error("AIEditMethodTool failed.");
 
             return ToolResult.failure(
                     "AI 메서드 수정 요청을 처리하는 중 오류가 발생했습니다."

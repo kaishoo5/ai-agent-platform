@@ -165,7 +165,8 @@ public class ProjectMemoryService {
                 List<Double> vector = query;
                 record Scored(ProjectMemory memory, double score) {}
                 List<Scored> ranked = values.stream().map(m -> {
-                    double lexical = ProjectMemoryMatching.coverage(question, m.getTopic() + " " + m.getContent());
+                    double lexical = Math.max(ProjectMemoryMatching.coverage(question, m.getTopic() + " " + m.getContent()),
+                            ProjectMemoryMatching.recallCoverage(question, m.getTopic() + " " + m.getContent()));
                     double semantic = 0;
                     if (vector != null && embeddingModel.equals(m.getEmbeddingModel()) && m.getEmbedding() != null) {
                         try { semantic = AgentMemoryService.cosineSimilarity(vector, converter.deserialize(m.getEmbedding())); }
@@ -186,10 +187,12 @@ public class ProjectMemoryService {
                     selected.add(new Selection(m.getId(), p.getId(), m.getCategory(), m.getTopic(), m.getContent()));
                     chars += length;
                 }
+                log.info("Project memory lookup completed. roomId={}, projectId={}, memoryCount={}, candidateCount={}, selectedCount={}",
+                        snapshot.roomId(), snapshot.projectId(), values.size(), ranked.size(), selected.size());
                 return List.copyOf(selected);
             });
         } catch (RuntimeException ex) {
-            log.warn("Project memory lookup failed. type={}", ex.getClass().getSimpleName());
+            log.warn("Project memory lookup failed. roomId={}, projectId={}, type={}", snapshot.roomId(), snapshot.projectId(), ex.getClass().getSimpleName());
             return List.of();
         }
     }

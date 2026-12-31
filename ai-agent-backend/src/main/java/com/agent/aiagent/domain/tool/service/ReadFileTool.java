@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -44,9 +45,17 @@ public class ReadFileTool implements AgentTool {
     }
 
     @Override
-    public ToolResult execute(
-            Map<String, Object> arguments
-    ) {
+    public ToolResult execute(Map<String, Object> arguments) {
+        return executeSafe(arguments, null);
+    }
+
+    @Override
+    public ToolResult execute(Map<String, Object> arguments,
+                              com.agent.aiagent.domain.tool.model.ToolExecutionContext context) {
+        return executeSafe(arguments, context == null || context.routingPolicy() == null ? null : context.routingPolicy().question());
+    }
+
+    private ToolResult executeSafe(Map<String, Object> arguments, String question) {
         String requestedPath =
                 getRequestedPath(
                         arguments
@@ -72,7 +81,9 @@ public class ReadFileTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!targetPath.startsWith(rootPath)) {
+            boolean explicitConfig = LocalFileSafety.redactedConfig(targetPath)
+                    && LocalFileSafety.explicitlyNamed(question, targetPath);
+            if (!LocalFileSafety.permits(rootPath, targetPath, explicitConfig)) {
                 return ToolResult.failure(
                         "작업 폴더 외부의 파일에는 접근할 수 없습니다."
                 );
@@ -109,6 +120,9 @@ public class ReadFileTool implements AgentTool {
                             StandardCharsets.UTF_8
                     );
 
+            if (explicitConfig) return ToolResult.success(LocalFileSafety.configSummary(fileContent));
+            LocalFileSafety.requireSafeSource(fileContent);
+
             String content =
                     buildContent(
                             rootPath,
@@ -117,31 +131,19 @@ public class ReadFileTool implements AgentTool {
                             fileContent
                     );
 
-            log.info(
-                    "Read File Tool 실행 완료. path={}, size={}",
-                    requestedPath,
-                    fileSize
-            );
+            log.info("ReadFileTool completed.");
 
             return ToolResult.success(
                     content
             );
         } catch (IOException exception) {
-            log.error(
-                    "Read File Tool 실행 실패. path={}",
-                    requestedPath,
-                    exception
-            );
+            log.error("ReadFileTool failed.");
 
             return ToolResult.failure(
                     "파일을 읽는 중 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Read File Tool 처리 실패. path={}",
-                    requestedPath,
-                    exception
-            );
+            log.error("ReadFileTool failed.");
 
             return ToolResult.failure(
                     "파일 경로를 처리하는 중 오류가 발생했습니다."

@@ -172,8 +172,7 @@ public class WebSearchTool implements AgentTool {
                     );
 
             log.info(
-                    "Web Search Tool 실행 완료. query={}, searchDepth={}, resultCount={}",
-                    query,
+                    "Web Search Tool 실행 완료. searchDepth={}, resultCount={}",
                     searchDepth,
                     results.size()
             );
@@ -184,10 +183,9 @@ public class WebSearchTool implements AgentTool {
             );
         } catch (Exception exception) {
             log.error(
-                    "Web Search Tool 실행 실패. query={}, searchDepth={}",
-                    query,
+                    "Web Search Tool 실행 실패. searchDepth={}, type={}",
                     searchDepth,
-                    exception
+                    exception.getClass().getSimpleName()
             );
 
             return ToolResult.failure(

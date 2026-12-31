@@ -140,6 +140,27 @@ class ProjectMemoryIntegrationTest {
     }
 
     @Test
+    void conversationalRecallAndCompoundFactsUseSameProjectLexicalEvidenceWithoutEmbedding() {
+        when(models.getEmbeddingModel()).thenReturn(null);
+        String a = project(), b = project(), room = room(a), foreign = room(b);
+        service.create(a, draft("운영 서버 이름", "운영 서버 이름은 BLUE-ORCA입니다.", false));
+        service.create(a, draft("정기 배포 일정", "정기 배포 일정은 금요일입니다.", false));
+        service.create(a, draft("다음 개발 항목", "다음 개발 항목은 모니터링 개선입니다.", false));
+        service.create(b, draft("운영 서버 이름", "운영 서버 이름은 OTHER-PROJECT입니다.", false));
+        assertThat(service.select(snapshot(room), "우리 프로젝트 운영 서버 이름이 뭐였지?", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::content).containsExactly("운영 서버 이름은 BLUE-ORCA입니다.");
+        assertThat(service.select(snapshot(room), "우리 프로젝트 운영 서버 이름이랑 정기 배포 일정 알려줘.", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::content)
+                .contains("운영 서버 이름은 BLUE-ORCA입니다.", "정기 배포 일정은 금요일입니다.")
+                .noneMatch(text -> text.contains("OTHER-PROJECT"));
+        assertThat(service.select(snapshot(room), "우리 프로젝트 다음 개발 항목이 뭐였지?", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::content).containsExactly("다음 개발 항목은 모니터링 개선입니다.");
+        assertThat(service.select(snapshot(foreign), "우리 프로젝트 운영 서버 이름이 뭐였지?", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::content).containsExactly("운영 서버 이름은 OTHER-PROJECT입니다.");
+        verifyNoInteractions(model);
+    }
+
+    @Test
     void consentOffGlobalOffAndQuestionVectorReuse() {
         String a = project(), room = room(a);
         service.create(a, draft("Java 버전", "Java 25", true));

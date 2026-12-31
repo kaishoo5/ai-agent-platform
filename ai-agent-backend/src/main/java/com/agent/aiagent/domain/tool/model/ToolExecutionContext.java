@@ -8,7 +8,8 @@ public record ToolExecutionContext(
         String videoStylePresetId,
         ProjectScope projectScope,
         com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot memorySnapshot,
-        String originalQuestion
+        String originalQuestion,
+        com.agent.aiagent.domain.chat.service.ContextToolPolicy routingPolicy
 ) {
 
     public ToolExecutionContext {
@@ -23,6 +24,11 @@ public record ToolExecutionContext(
         public ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question) {
             this(projectId, enabled, consent, modelId, question, new java.util.concurrent.atomic.AtomicBoolean());
         }
+    }
+
+    public ToolExecutionContext(String roomId, List<String> fileIds, String videoStylePresetId, ProjectScope projectScope,
+                                com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot memorySnapshot, String originalQuestion) {
+        this(roomId, fileIds, videoStylePresetId, projectScope, memorySnapshot, originalQuestion, null);
     }
 
     public ToolExecutionContext(String roomId, List<String> fileIds, String videoStylePresetId, ProjectScope projectScope) {

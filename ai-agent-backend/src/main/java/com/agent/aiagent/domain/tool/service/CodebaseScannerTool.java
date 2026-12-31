@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -73,7 +74,7 @@ public class CodebaseScannerTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!projectRoot.startsWith(workspaceRoot)) {
+            if (!LocalFileSafety.permits(workspaceRoot, projectRoot, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부의 프로젝트는 스캔할 수 없습니다."
                 );
@@ -115,33 +116,19 @@ public class CodebaseScannerTool implements AgentTool {
                             result
                     );
 
-            log.info(
-                    "Codebase Scanner Tool 실행 완료. path={}, fileCount={}, javaFileCount={}, sourceRootCount={}",
-                    displayRequestedPath(requestedPath),
-                    result.totalFileCount(),
-                    result.javaFiles().size(),
-                    result.packageStructures().size()
-            );
+            log.info("CodebaseScannerTool completed.");
 
             return ToolResult.success(
                     content
             );
         } catch (IOException exception) {
-            log.error(
-                    "Codebase Scanner Tool 실행 실패. path={}",
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("CodebaseScannerTool failed.");
 
             return ToolResult.failure(
                     "프로젝트를 스캔하는 중 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Codebase Scanner Tool 처리 실패. path={}",
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("CodebaseScannerTool failed.");
 
             return ToolResult.failure(
                     "프로젝트 경로를 처리하는 중 오류가 발생했습니다."
@@ -161,6 +148,7 @@ public class CodebaseScannerTool implements AgentTool {
             return stream.filter(
                             Files::isRegularFile
                     )
+                    .filter(path -> LocalFileSafety.permits(projectRoot, path, false))
                     .filter(path ->
                             !isIgnoredPath(
                                     projectRoot,

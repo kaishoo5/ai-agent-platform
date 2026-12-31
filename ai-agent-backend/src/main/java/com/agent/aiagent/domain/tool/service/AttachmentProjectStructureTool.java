@@ -108,13 +108,7 @@ public class AttachmentProjectStructureTool implements AgentTool {
                             sourcePaths
                     );
 
-            log.info(
-                    "Attachment Project Structure Tool 실행 완료. "
-                            + "roomId={}, fileCount={}, sourcePathCount={}",
-                    context.roomId(),
-                    context.fileIds().size(),
-                    sourcePaths.size()
-            );
+            log.info("AttachmentProjectStructureTool completed. roomId={}", context.roomId());
 
             return ToolResult.success(
                     content,
@@ -124,13 +118,7 @@ public class AttachmentProjectStructureTool implements AgentTool {
                     )
             );
         } catch (Exception exception) {
-            log.error(
-                    "Attachment Project Structure Tool 실행 실패. "
-                            + "roomId={}, fileIds={}",
-                    context.roomId(),
-                    context.fileIds(),
-                    exception
-            );
+            log.error("AttachmentProjectStructureTool failed. roomId={}", context.roomId());
 
             return ToolResult.failure(
                     "첨부 프로젝트 구조를 확인하는 중 오류가 발생했습니다."

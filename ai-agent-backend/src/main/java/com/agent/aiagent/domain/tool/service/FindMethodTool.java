@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -117,7 +118,7 @@ public class FindMethodTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!searchRoot.startsWith(workspaceRoot)) {
+            if (!LocalFileSafety.permits(workspaceRoot, searchRoot, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부에서는 메서드를 검색할 수 없습니다."
                 );
@@ -202,10 +203,10 @@ public class FindMethodTool implements AgentTool {
             }
 
             String sourceCode =
-                    Files.readString(
+                    LocalFileSafety.requireSafeSource(Files.readString(
                             classFile,
                             StandardCharsets.UTF_8
-                    );
+                    ));
 
             List<MethodMatch> methodMatches =
                     findMethods(
@@ -233,41 +234,19 @@ public class FindMethodTool implements AgentTool {
                             methodMatches
                     );
 
-            log.info(
-                    "Find Method Tool 실행 완료. className={}, methodName={}, path={}, resultCount={}",
-                    normalizedClassName,
-                    methodName,
-                    normalizePath(
-                            workspaceRoot.relativize(
-                                    classFile
-                            )
-                    ),
-                    methodMatches.size()
-            );
+            log.info("FindMethodTool completed.");
 
             return ToolResult.success(
                     content
             );
         } catch (IOException exception) {
-            log.error(
-                    "Find Method Tool 실행 실패. className={}, methodName={}, path={}",
-                    className,
-                    methodName,
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("FindMethodTool failed.");
 
             return ToolResult.failure(
                     "Java 메서드를 검색하거나 읽는 중 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Find Method Tool 처리 실패. className={}, methodName={}, path={}",
-                    className,
-                    methodName,
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("FindMethodTool failed.");
 
             return ToolResult.failure(
                     "메서드 탐색 요청을 처리하는 중 오류가 발생했습니다."
@@ -294,6 +273,7 @@ public class FindMethodTool implements AgentTool {
             return stream.filter(
                             Files::isRegularFile
                     )
+                    .filter(path -> LocalFileSafety.permits(searchRoot, path, false))
                     .filter(path ->
                             !isIgnoredPath(
                                     searchRoot,

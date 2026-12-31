@@ -184,7 +184,10 @@ public class ToolCallingExecutor {
                         ? new ArrayList<>()
                         : new ArrayList<>(sources);
 
-        List<ChatModelTool> originalTools = chatModelRequest.tools();
+        var routing = request.getToolRoutingPolicy();
+        List<ChatModelTool> originalTools = routing == null ? chatModelRequest.tools()
+                : chatModelRequest.tools().stream().filter(tool -> routing.allowsExecution(tool.name())).toList();
+        chatModelRequest = chatModelRequest.withMessagesAndTools(chatModelRequest.messages(), originalTools);
         boolean presetLookup = policy.lookup();
         String preflightError = VideoToolCallGuard.preflight(policy, originalTools);
         if (preflightError != null) {
@@ -209,11 +212,21 @@ public class ToolCallingExecutor {
                         chatModelRequest
                 );
 
+        if (routing != null && routing.memoryLookup()) {
+            var messages = new ArrayList<>(currentRequest.messages());
+            messages.add(new ChatModelMessage("system", "기억 조회는 서버가 처리합니다. 기억 질문에 대해 웹이나 다른 파일 도구를 호출하지 마세요. 프로젝트 기억은 최종 답변 단계에서만 별도로 주입됩니다. 독립적으로 명시된 작업에만 제공된 도구를 사용하고 확인되지 않은 사실은 추측하지 마세요."));
+            currentRequest = currentRequest.withMessagesAndTools(messages, currentRequest.tools());
+        }
+
         List<VideoResult> videoResults =
                 new ArrayList<>();
 
-        Set<String> executedToolCalls =
-                new HashSet<>();
+        Set<String> executedToolCalls = new HashSet<>();
+        Set<String> successfulToolNames = new HashSet<>();
+        boolean groundingReminderSent = false;
+        boolean sourceAnalysis = routing != null ? routing.sourceAnalysis()
+                : !documentFileIds.isEmpty() && originalTools.stream().anyMatch(tool ->
+                        com.agent.aiagent.domain.chat.service.ContextToolPolicy.SOURCE_TOOLS.contains(tool.name()));
         AttachmentSearchFailures searchFailures = new AttachmentSearchFailures();
         boolean successfulToolResult = false;
         String originalQuestion = request.getMessages() == null ? "" : request.getMessages().stream()
@@ -238,6 +251,9 @@ public class ToolCallingExecutor {
         int consecutiveDuplicateToolCallCount = 0;
         int sourceGroundingCompletionCheckCount = 0;
         int duplicateRecoveryCount = 0;
+        int failedRounds = 0;
+        Set<String> evidenceFingerprints = new HashSet<>();
+        int stagnantRounds = 0;
 
         for (
                 int round = 1;
@@ -269,6 +285,7 @@ public class ToolCallingExecutor {
                 );
             }
 
+            if (routing != null) routing.modelCalled();
             ChatModelResponse response =
                     chatModelProvider.chatOnce(
                             firstRound ? currentRequest : currentRequest.withUsageType(UsageType.TOOL_CALLING)
@@ -290,6 +307,32 @@ public class ToolCallingExecutor {
                         progressCode,
                         completedMessage
                 );
+            }
+
+            if (routing != null && response.hasToolCalls()) {
+                var blocked = response.toolCalls().stream().filter(call -> !routing.allowsExecution(call.name())
+                        || currentToolsDisallow(originalTools, call.name())).toList();
+                if (!blocked.isEmpty()) {
+                    log.warn("Tool blocked. roomId={}, projectId={}, reason=NOT_ALLOWED_FOR_CONTEXT, blockedTools={}",
+                            request.getRoomId(), request.getRagProjectId(), blocked.stream().map(call ->
+                                    call.name() != null && call.name().matches("[a-z_]{1,50}") ? call.name() : "UNKNOWN").toList());
+                    request.suppressMemoryExtraction();
+                    if (!response.completedNormally()) request.suppressAutoTitle();
+                    var permitted = response.toolCalls().stream().filter(call -> !blocked.contains(call)).toList();
+                    if (permitted.isEmpty()) {
+                        if (successfulToolResult) {
+                            return executeFinalResponse(emitter, request, createFinalRequest(currentRequest, attachmentSourceGroundings),
+                                    videoResults, safeSources);
+                        }
+                        return chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                                "현재 요청에서 허용되지 않은 검색 또는 파일 접근이 감지되었습니다. 필요한 작업 범위를 명확히 요청해 주세요.",
+                                videoResults, safeSources);
+                    }
+                    response = new ChatModelResponse(response.content(), response.done(), permitted, response.completedNormally());
+                }
+                response = new ChatModelResponse(response.content(), response.done(), response.toolCalls().stream()
+                        .map(call -> new ChatModelToolCall(call.name(), routing.constrainedArguments(call.name(), call.arguments()),
+                                call.thoughtSignature())).toList(), response.completedNormally());
             }
 
             VideoToolCallGuard.Decision decision = VideoToolCallGuard.validate(
@@ -421,8 +464,8 @@ public class ToolCallingExecutor {
                  * 응답 길이/형식과 무관하게 최종 답변을 허용하지 않는다.
                  */
                 if (
-                        shouldContinueAttachmentSourceGrounding(
-                                executedToolCalls,
+                        sourceAnalysis && !groundingReminderSent && shouldContinueAttachmentSourceGrounding(
+                                successfulToolNames,
                                 attachmentSourceGroundings
                         )
                 ) {
@@ -436,6 +479,7 @@ public class ToolCallingExecutor {
                                     : content.length()
                     );
 
+                    groundingReminderSent = true;
                     currentRequest =
                             appendAttachmentSourceGroundingReminder(
                                     currentRequest
@@ -566,7 +610,8 @@ public class ToolCallingExecutor {
                             decision.selectedPresetId(),
                             projectScope, null,
                             response.toolCalls().stream().anyMatch(call -> ATTACHMENT_SEARCH_TOOL_NAME.equals(call.name()))
-                                    ? originalQuestion : null
+                                    ? originalQuestion : null,
+                            routing
                     );
 
             request.markToolUsed();
@@ -715,6 +760,12 @@ public class ToolCallingExecutor {
                     );
                 }
 
+                if (routing != null && consecutiveDuplicateToolCallCount >= 2) {
+                    request.suppressMemoryExtraction();
+                    return executeFinalResponse(emitter, request, createFinalRequest(currentRequest, attachmentSourceGroundings),
+                            videoResults, safeSources);
+                }
+
                 currentRequest =
                         appendDuplicateToolCallReminder(
                                 currentRequest,
@@ -780,6 +831,11 @@ public class ToolCallingExecutor {
             }
             successfulToolResult |= toolResults.stream().anyMatch(result -> result != null && result.success());
             for (int i = 0; i < Math.min(response.toolCalls().size(), toolResults.size()); i++) {
+                if (toolResults.get(i) != null && toolResults.get(i).success()) {
+                    successfulToolNames.add(response.toolCalls().get(i).name());
+                }
+            }
+            for (int i = 0; i < Math.min(response.toolCalls().size(), toolResults.size()); i++) {
                 searchFailures.record(response.toolCalls().get(i), toolExecutionContext, toolResults.get(i));
             }
             // Collect only real web search results from this request. Keep existing file-source indices stable.
@@ -824,6 +880,44 @@ public class ToolCallingExecutor {
                 return chatStreamingExecutor.executeCompletedResponse(emitter, request,
                         terminalProjectSearchMessage(toolResults.getFirst(), projectScope),
                         videoResults, safeSources);
+            }
+
+            if (routing != null && !successfulToolResult && toolResults.stream().allMatch(result -> result != null && !result.success())
+                    && routing.allowed().stream().allMatch(name -> ATTACHMENT_SEARCH_TOOL_NAME.equals(name)
+                            || com.agent.aiagent.domain.chat.service.ContextToolPolicy.SOURCE_TOOLS.contains(name))
+                    && response.toolCalls().stream().allMatch(call -> com.agent.aiagent.domain.chat.service.ContextToolPolicy.SOURCE_TOOLS.contains(call.name()))) {
+                request.suppressMemoryExtraction();
+                if (!response.completedNormally()) request.suppressAutoTitle();
+                return chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                        "접근 가능한 첨부 소스를 확인하지 못했습니다. 분석할 파일을 첨부하거나 확인해 주세요.", videoResults, safeSources);
+            }
+            // Non-recoverable scope failures must never grant alternative search capabilities.
+            if (routing != null && toolResults.stream().anyMatch(result -> result != null && !result.success()
+                    && result.failureReason().scopeBlocked())) {
+                Set<String> blockedScopes = new HashSet<>();
+                for (int i = 0; i < response.toolCalls().size(); i++) {
+                    if (toolResults.get(i) != null && !toolResults.get(i).success() && toolResults.get(i).failureReason().scopeBlocked()
+                            && ATTACHMENT_SEARCH_TOOL_NAME.equals(response.toolCalls().get(i).name())) {
+                        blockedScopes.add(Objects.toString(response.toolCalls().get(i).arguments().get("scope"), "ALL"));
+                    }
+                }
+                if (!blockedScopes.isEmpty()) {
+                    blockedScopes.forEach(routing::blockSearchScope);
+                    Set<String> remaining = new HashSet<>(routing.allowed());
+                    // Independent room-file search remains available after a project-only denial.
+                    if (!(routing.roomFile() && routing.projectFile() && (blockedScopes.equals(Set.of("PROJECT")) || blockedScopes.equals(Set.of("ROOM"))))) {
+                        remaining.remove(ATTACHMENT_SEARCH_TOOL_NAME);
+                    }
+                    if (!routing.sourceAnalysis()) remaining.removeAll(com.agent.aiagent.domain.chat.service.ContextToolPolicy.SOURCE_TOOLS);
+                    routing.setAllowed(remaining);
+                    if (remaining.isEmpty() && !successfulToolResult && response.completedNormally()) {
+                        ToolResult failure = toolResults.stream().filter(result -> result != null && !result.success()
+                                && result.failureReason().scopeBlocked()).findFirst().orElseThrow();
+                        return chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                                routing.projectFile() ? terminalProjectSearchMessage(failure, projectScope) : failure.content(),
+                                videoResults, safeSources);
+                    }
+                }
             }
 
             if (presetLookup) {
@@ -1080,6 +1174,28 @@ public class ToolCallingExecutor {
                 }
             }
 
+            if (routing != null) {
+                if (response.toolCalls().stream().anyMatch(call -> "web_search".equals(call.name()))) {
+                    Set<String> remaining = new HashSet<>(routing.allowed());
+                    remaining.remove("web_search");
+                    routing.setAllowed(remaining);
+                }
+                boolean anySuccess = toolResults.stream().anyMatch(result -> result != null && result.success());
+                failedRounds = anySuccess ? 0 : failedRounds + 1;
+                boolean newEvidence = false;
+                for (int i = 0; i < toolResults.size(); i++) {
+                    ToolResult result = toolResults.get(i);
+                    if (result != null && result.success()) {
+                        newEvidence |= evidenceFingerprints.add(response.toolCalls().get(i).name() + ":" + Objects.hashCode(result.content()));
+                    }
+                }
+                stagnantRounds = newEvidence ? 0 : stagnantRounds + 1;
+                if (failedRounds >= 2 || stagnantRounds >= 3) {
+                    log.warn("Tool exploration stopped. roomId={}, reason=NO_PROGRESS", request.getRoomId());
+                    routing.setAllowed(Set.of());
+                }
+            }
+
             /*
              * 우선 모델이 요청한 Tool Call과 결과를 conversation에 추가한다.
              */
@@ -1090,6 +1206,14 @@ public class ToolCallingExecutor {
                             toolResults,
                             originalTools
                     );
+            if (routing != null) {
+                currentRequest = currentRequest.withMessagesAndTools(currentRequest.messages(),
+                        currentRequest.tools().stream().filter(tool -> routing.allowsExecution(tool.name())).toList());
+                if (currentRequest.tools().isEmpty() && !request.usedProjectRag()) {
+                    return executeFinalResponse(emitter, request, createFinalRequest(currentRequest, attachmentSourceGroundings),
+                            videoResults, safeSources);
+                }
+            }
 
             // Once private project evidence has entered the conversation, finish with the same
             // snapshotted model and no more Tools. This prevents model-derived web/tool arguments
@@ -1127,7 +1251,9 @@ public class ToolCallingExecutor {
                         );
 
                 if (
-                        !ATTACHMENT_SEARCH_TOOL_NAME.equals(
+                        !sourceAnalysis || findTool(originalTools, ATTACHMENT_READ_SOURCE_TOOL_NAME) == null
+                                || (routing != null && !routing.allowsExecution(ATTACHMENT_READ_SOURCE_TOOL_NAME))
+                                || !ATTACHMENT_SEARCH_TOOL_NAME.equals(
                                 searchToolCall.name()
                         )
                                 || !searchToolResult.success()
@@ -1345,6 +1471,7 @@ public class ToolCallingExecutor {
                                 );
 
                         if (overviewToolResult.success()) {
+                            successfulToolNames.add(ATTACHMENT_CODEBASE_OVERVIEW_TOOL_NAME);
                             log.info(
                                     "Attachment Codebase Overview Tool 자동 실행 완료. "
                                             + "round={}",
@@ -1353,9 +1480,9 @@ public class ToolCallingExecutor {
                         } else {
                             log.warn(
                                     "Attachment Codebase Overview Tool 자동 실행 실패. "
-                                            + "round={}, result={}",
+                                            + "round={}, reasonCode={}",
                                     round,
-                                    overviewToolResult
+                                    overviewToolResult.failureReason()
                             );
                         }
                     }
@@ -1612,6 +1739,7 @@ public class ToolCallingExecutor {
                 attempt <= maxAttempts;
                 attempt++
         ) {
+            if (request.getToolRoutingPolicy() != null) request.getToolRoutingPolicy().modelCalled();
             ChatModelResponse finalResponse =
                     chatModelProvider.chatOnce(
                             attemptRequest
@@ -1866,52 +1994,15 @@ public class ToolCallingExecutor {
                 + "개 생성이 완료되었습니다. 생성된 영상들을 확인해 주세요.";
     }
 
-    private boolean shouldContinueAttachmentSourceGrounding(
-            Set<String> executedToolCalls,
-            List<String> attachmentSourceGroundings
-    ) {
-        if (
-                executedToolCalls == null
-                        || executedToolCalls.isEmpty()
-        ) {
-            return false;
-        }
+    private boolean shouldContinueAttachmentSourceGrounding(Set<String> successfulToolNames,
+            List<String> attachmentSourceGroundings) {
+        return (successfulToolNames.contains(ATTACHMENT_PROJECT_STRUCTURE_TOOL_NAME)
+                || successfulToolNames.contains(ATTACHMENT_CODEBASE_OVERVIEW_TOOL_NAME))
+                && (attachmentSourceGroundings == null || attachmentSourceGroundings.isEmpty());
+    }
 
-        boolean projectStructureExecuted =
-                wasToolCallExecuted(
-                        executedToolCalls,
-                        ATTACHMENT_PROJECT_STRUCTURE_TOOL_NAME
-                );
-
-        boolean codebaseOverviewExecuted =
-                wasToolCallExecuted(
-                        executedToolCalls,
-                        ATTACHMENT_CODEBASE_OVERVIEW_TOOL_NAME
-                );
-
-        // attachment_search는 영상 자막과 일반 문서에도 사용된다.
-        // 검색 실행만으로 ZIP 프로젝트 분석이 시작됐다고 판단하지 않는다.
-        boolean attachmentProjectAnalysisStarted =
-                projectStructureExecuted
-                        || codebaseOverviewExecuted;
-
-        if (!attachmentProjectAnalysisStarted) {
-            return false;
-        }
-
-        /*
-         * 프로젝트 분석이 시작됐다면 Tool Call을 단순히 실행했다는 사실이 아니라
-         * attachment_read_source가 실제로 성공해서 source grounding을 확보했는지를
-         * 최종 답변 허용 기준으로 사용한다.
-         *
-         * structure / overview에서 정확한 SOURCE_PATH를 찾아 모델이 곧바로
-         * attachment_read_source를 성공시킨 경우 attachment_search를 강제하지 않는다.
-         *
-         * 반대로 attachment_read_source 호출 자체는 있었더라도 실패했다면
-         * attachmentSourceGroundings가 비어 있으므로 조사를 계속한다.
-         */
-        return attachmentSourceGroundings == null
-                || attachmentSourceGroundings.isEmpty();
+    private boolean currentToolsDisallow(List<ChatModelTool> tools, String name) {
+        return tools.stream().noneMatch(tool -> tool.name().equals(name));
     }
 
     private boolean wasToolCallExecuted(

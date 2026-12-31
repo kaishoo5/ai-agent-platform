@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -159,7 +160,7 @@ public class AddImportTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!searchRoot.startsWith(workspaceRoot)) {
+            if (!LocalFileSafety.permits(workspaceRoot, searchRoot, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부의 파일은 수정할 수 없습니다."
                 );
@@ -296,13 +297,7 @@ public class AddImportTool implements AgentTool {
                             )
                     );
 
-            log.info(
-                    "Add Import Tool 실행 완료. className={}, importName={}, path={}, backupCreated={}",
-                    normalizedClassName,
-                    normalizedImport,
-                    relativePath,
-                    createBackup
-            );
+            log.info("AddImportTool completed.");
 
             StringBuilder result =
                     new StringBuilder();
@@ -345,29 +340,13 @@ public class AddImportTool implements AgentTool {
                     result.toString()
             );
         } catch (IOException exception) {
-            log.error(
-                    "Add Import Tool 실행 실패. className={}, importName={}, path={}",
-                    className,
-                    importName,
-                    displayRequestedPath(
-                            requestedPath
-                    ),
-                    exception
-            );
+            log.error("AddImportTool failed.");
 
             return ToolResult.failure(
                     "Java import를 추가하는 중 파일 처리 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Add Import Tool 처리 실패. className={}, importName={}, path={}",
-                    className,
-                    importName,
-                    displayRequestedPath(
-                            requestedPath
-                    ),
-                    exception
-            );
+            log.error("AddImportTool failed.");
 
             return ToolResult.failure(
                     "Java import 추가 요청을 처리하는 중 오류가 발생했습니다."
@@ -540,6 +519,7 @@ public class AddImportTool implements AgentTool {
             return stream.filter(
                             Files::isRegularFile
                     )
+                    .filter(path -> LocalFileSafety.permits(searchRoot, path, false))
                     .filter(path ->
                             !isIgnoredPath(
                                     searchRoot,

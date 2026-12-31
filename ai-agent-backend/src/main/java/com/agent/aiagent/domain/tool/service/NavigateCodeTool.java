@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -97,7 +98,7 @@ public class NavigateCodeTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!searchRoot.startsWith(workspaceRoot)) {
+            if (!LocalFileSafety.permits(workspaceRoot, searchRoot, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부에서는 클래스를 검색할 수 없습니다."
                 );
@@ -181,10 +182,10 @@ public class NavigateCodeTool implements AgentTool {
             }
 
             String sourceCode =
-                    Files.readString(
+                    LocalFileSafety.requireSafeSource(Files.readString(
                             matchedFile,
                             StandardCharsets.UTF_8
-                    );
+                    ));
 
             String content =
                     buildFileContent(
@@ -195,38 +196,19 @@ public class NavigateCodeTool implements AgentTool {
                             sourceCode
                     );
 
-            log.info(
-                    "Navigate Code Tool 실행 완료. className={}, path={}, fileSize={}",
-                    normalizedClassName,
-                    normalizePath(
-                            workspaceRoot.relativize(
-                                    matchedFile
-                            )
-                    ),
-                    fileSize
-            );
+            log.info("NavigateCodeTool completed.");
 
             return ToolResult.success(
                     content
             );
         } catch (IOException exception) {
-            log.error(
-                    "Navigate Code Tool 실행 실패. className={}, path={}",
-                    className,
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("NavigateCodeTool failed.");
 
             return ToolResult.failure(
                     "Java 클래스를 검색하거나 읽는 중 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Navigate Code Tool 처리 실패. className={}, path={}",
-                    className,
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("NavigateCodeTool failed.");
 
             return ToolResult.failure(
                     "클래스 탐색 요청을 처리하는 중 오류가 발생했습니다."
@@ -253,6 +235,7 @@ public class NavigateCodeTool implements AgentTool {
             return stream.filter(
                             Files::isRegularFile
                     )
+                    .filter(path -> LocalFileSafety.permits(searchRoot, path, false))
                     .filter(path ->
                             !isIgnoredPath(
                                     searchRoot,

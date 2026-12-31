@@ -137,6 +137,7 @@ public class ChatStreamingExecutor {
             return emitter;
         }
 
+        if (request.getToolRoutingPolicy() != null) request.getToolRoutingPolicy().modelCalled();
         Disposable disposable = chatModelProvider
                 .chat(
                         prepared.request()

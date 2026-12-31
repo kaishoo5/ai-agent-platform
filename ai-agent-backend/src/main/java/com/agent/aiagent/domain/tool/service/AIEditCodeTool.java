@@ -86,11 +86,7 @@ public class AIEditCodeTool implements AgentTool {
                 );
             }
 
-            log.info(
-                    "AI Edit Code Tool 실행 완료. patchCount={}, path={}",
-                    result.patches().size(),
-                    path
-            );
+            log.info("AIEditCodeTool event.");
 
             return ToolResult.success(
                     buildSuccessMessage(
@@ -98,12 +94,7 @@ public class AIEditCodeTool implements AgentTool {
                     )
             );
         } catch (Exception exception) {
-            log.error(
-                    "AI Edit Code Tool 실행 실패. instruction={}, path={}",
-                    instruction,
-                    path,
-                    exception
-            );
+            log.error("AIEditCodeTool failed.");
 
             return ToolResult.failure(
                     "AI 코드 수정 요청을 처리하는 중 오류가 발생했습니다."

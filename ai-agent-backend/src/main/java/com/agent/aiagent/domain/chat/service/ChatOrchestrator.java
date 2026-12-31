@@ -103,6 +103,7 @@ public class ChatOrchestrator {
 
         Runnable cleanup = () -> {
             heartbeat.stop();
+            if (request.getToolRoutingPolicy() != null) request.getToolRoutingPolicy().logCompletion(request);
             lease.close();
         };
         emitter.onCompletion(cleanup);
@@ -175,6 +176,13 @@ public class ChatOrchestrator {
                         lease.modelId(executionContext.modelRequest().modelType())));
             }
             com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
+            var routing = request.getToolRoutingPolicy();
+            if (routing != null && routing.memoryOnly() && routing.projectRecall(lease.projectId())
+                    && !request.hasProjectMemorySelection()) {
+                request.suppressMemoryExtraction();
+                returnCompletedMemoryNotice(emitter, request, lease.projectId());
+                return;
+            }
 
             progressReporter.completed(
                     "request_prepare",
@@ -211,11 +219,7 @@ public class ChatOrchestrator {
                 }
                 return;
             }
-            log.error(
-                    "채팅 실행 중 오류가 발생했습니다. roomId={}",
-                    roomId,
-                    exception
-            );
+            log.error("채팅 실행 중 오류가 발생했습니다. roomId={}, type={}", roomId, exception.getClass().getSimpleName());
 
             try {
                 emitter.completeWithError(
@@ -231,6 +235,14 @@ public class ChatOrchestrator {
         } finally {
             com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
         }
+    }
+
+    private void returnCompletedMemoryNotice(SseEmitter emitter, ChatRequest request, String projectId) {
+        chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                projectId == null
+                        ? "현재 채팅방은 프로젝트에 소속되어 있지 않아 프로젝트 기억을 확인할 수 없습니다."
+                        : "현재 프로젝트에서 질문과 관련된 기억을 확인할 수 없습니다. 기억 설정과 외부 전송 동의를 확인하거나 내용을 등록해 주세요.",
+                java.util.List.of(), java.util.List.of());
     }
 
     private String getLastUserMessageContent(

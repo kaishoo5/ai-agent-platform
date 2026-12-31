@@ -41,11 +41,7 @@ public class AIEditEngine {
             return validationResult;
         }
 
-        log.info(
-                "AI Code Edit 시작. instruction={}, path={}",
-                request.instruction(),
-                request.path()
-        );
+        log.info("AIEditEngine event.");
 
         List<CodeEditPatch> patches;
 
@@ -55,10 +51,7 @@ public class AIEditEngine {
                             request
                     );
         } catch (Exception exception) {
-            log.error(
-                    "AI Code Edit Patch 생성 실패.",
-                    exception
-            );
+            log.error("AIEditEngine failed.");
 
             return CodeEditResult.fail(
                     "AI가 코드 수정 Patch를 생성하는 중 오류가 발생했습니다: "
@@ -93,10 +86,7 @@ public class AIEditEngine {
                             patches
                     );
         } catch (Exception exception) {
-            log.error(
-                    "AI Code Edit Transaction 시작 실패.",
-                    exception
-            );
+            log.error("AIEditEngine failed.");
 
             return CodeEditResult.fail(
                     "코드 수정 Transaction을 시작하지 못했습니다: "
@@ -140,10 +130,7 @@ public class AIEditEngine {
                     transaction
             );
 
-            log.info(
-                    "AI Code Edit 완료. patchCount={}",
-                    executedPatches.size()
-            );
+            log.info("AIEditEngine event.");
 
             return CodeEditResult.success(
                     "AI 코드 수정이 완료되었습니다. 실행된 Patch 수: "
@@ -151,21 +138,14 @@ public class AIEditEngine {
                     executedPatches
             );
         } catch (Exception exception) {
-            log.error(
-                    "AI Code Edit 실행 실패. Rollback 시작. executedPatchCount={}",
-                    executedPatches.size(),
-                    exception
-            );
+            log.error("AIEditEngine failed.");
 
             try {
                 codeEditTransactionManager.rollback(
                         transaction
                 );
             } catch (Exception rollbackException) {
-                log.error(
-                        "AI Code Edit Rollback 실패.",
-                        rollbackException
-                );
+                log.error("AIEditEngine failed.");
 
                 return CodeEditResult.fail(
                         "코드 수정 중 오류가 발생했고 Rollback도 완전히 수행되지 못했습니다. "
@@ -223,10 +203,7 @@ public class AIEditEngine {
                         response.content()
                 );
 
-        log.debug(
-                "AI Code Edit Patch 응답={}",
-                json
-        );
+        log.debug("AIEditEngine event.");
 
         return objectMapper.readValue(
                 json,

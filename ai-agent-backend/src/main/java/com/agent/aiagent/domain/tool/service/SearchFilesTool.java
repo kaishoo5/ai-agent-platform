@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -93,7 +94,7 @@ public class SearchFilesTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!searchPath.startsWith(rootPath)) {
+            if (!LocalFileSafety.permits(rootPath, searchPath, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부의 경로에서는 검색할 수 없습니다."
                 );
@@ -130,6 +131,7 @@ public class SearchFilesTool implements AgentTool {
                         stream.filter(
                                         Files::isRegularFile
                                 )
+                    .filter(path -> LocalFileSafety.permits(searchPath, path, false))
                                 .filter(path ->
                                         matches(
                                                 path,
@@ -162,34 +164,19 @@ public class SearchFilesTool implements AgentTool {
                             matchedFiles
                     );
 
-            log.info(
-                    "Search Files Tool 실행 완료. path={}, query={}, resultCount={}",
-                    requestedPath,
-                    query,
-                    matchedFiles.size()
-            );
+            log.info("SearchFilesTool completed.");
 
             return ToolResult.success(
                     content
             );
         } catch (IOException exception) {
-            log.error(
-                    "Search Files Tool 실행 실패. path={}, query={}",
-                    requestedPath,
-                    query,
-                    exception
-            );
+            log.error("SearchFilesTool failed.");
 
             return ToolResult.failure(
                     "파일을 검색하는 중 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Search Files Tool 처리 실패. path={}, query={}",
-                    requestedPath,
-                    query,
-                    exception
-            );
+            log.error("SearchFilesTool failed.");
 
             return ToolResult.failure(
                     "검색 경로를 처리하는 중 오류가 발생했습니다."

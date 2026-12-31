@@ -47,13 +47,7 @@ public class PatchExecutor {
             return validationResult;
         }
 
-        log.info(
-                "Code Edit Patch 실행 시작. type={}, className={}, methodName={}, path={}",
-                patch.type(),
-                patch.className(),
-                patch.methodName(),
-                patch.path()
-        );
+        log.info("PatchExecutor event.");
 
         ToolResult result =
                 switch (
@@ -97,20 +91,9 @@ public class PatchExecutor {
                 };
 
         if (result.success()) {
-            log.info(
-                    "Code Edit Patch 실행 완료. type={}, className={}, methodName={}",
-                    patch.type(),
-                    patch.className(),
-                    patch.methodName()
-            );
+            log.info("PatchExecutor event.");
         } else {
-            log.warn(
-                    "Code Edit Patch 실행 실패. type={}, className={}, methodName={}, message={}",
-                    patch.type(),
-                    patch.className(),
-                    patch.methodName(),
-                    result.content()
-            );
+            log.warn("PatchExecutor failed.");
         }
 
         return result;

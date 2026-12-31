@@ -44,12 +44,7 @@ public class AIEditMethodService {
             return validationResult;
         }
 
-        log.info(
-                "AI 메서드 수정 시작. className={}, methodName={}, path={}",
-                request.className(),
-                request.methodName(),
-                request.path()
-        );
+        log.info("AIEditMethodService event.");
 
         ToolResult findMethodResult =
                 findMethod(
@@ -57,12 +52,7 @@ public class AIEditMethodService {
                 );
 
         if (!findMethodResult.success()) {
-            log.warn(
-                    "AI 메서드 수정 대상 조회 실패. className={}, methodName={}, message={}",
-                    request.className(),
-                    request.methodName(),
-                    findMethodResult.content()
-            );
+            log.warn("AIEditMethodService failed.");
 
             return MethodEditResult.fail(
                     findMethodResult.content()
@@ -83,12 +73,7 @@ public class AIEditMethodService {
                             prompt
                     );
         } catch (Exception exception) {
-            log.error(
-                    "AI 메서드 수정 Patch 생성 실패. className={}, methodName={}",
-                    request.className(),
-                    request.methodName(),
-                    exception
-            );
+            log.error("AIEditMethodService failed.");
 
             return MethodEditResult.fail(
                     "AI가 메서드 수정 Patch를 생성하는 중 오류가 발생했습니다: "
@@ -113,23 +98,14 @@ public class AIEditMethodService {
                 );
 
         if (!replaceMethodResult.success()) {
-            log.warn(
-                    "AI 메서드 수정 적용 실패. className={}, methodName={}, message={}",
-                    request.className(),
-                    request.methodName(),
-                    replaceMethodResult.content()
-            );
+            log.warn("AIEditMethodService failed.");
 
             return MethodEditResult.fail(
                     replaceMethodResult.content()
             );
         }
 
-        log.info(
-                "AI 메서드 수정 완료. className={}, methodName={}",
-                request.className(),
-                request.methodName()
-        );
+        log.info("AIEditMethodService event.");
 
         return MethodEditResult.success(
                 replaceMethodResult.content(),
@@ -199,10 +175,7 @@ public class AIEditMethodService {
                         response.content()
                 );
 
-        log.debug(
-                "AI 메서드 수정 Patch 응답={}",
-                json
-        );
+        log.debug("AIEditMethodService event.");
 
         return objectMapper.readValue(
                 json,

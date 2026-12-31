@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -200,15 +201,7 @@ public class RemoveFieldTool implements AgentTool {
                     StandardCharsets.UTF_8
             );
 
-            log.info(
-                    "Remove Field Tool 실행 완료. className={}, fieldName={}, path={}, backupCreated={}",
-                    className,
-                    fieldName,
-                    workspaceRoot.relativize(
-                            sourceFile
-                    ),
-                    createBackup
-            );
+            log.info("RemoveFieldTool completed.");
 
             return ToolResult.success(
                     """
@@ -227,13 +220,7 @@ public class RemoveFieldTool implements AgentTool {
             );
 
         } catch (Exception exception) {
-            log.error(
-                    "Remove Field Tool 실행 실패. className={}, fieldName={}, path={}",
-                    className,
-                    fieldName,
-                    path,
-                    exception
-            );
+            log.error("RemoveFieldTool failed.");
 
             return ToolResult.failure(
                     "필드 삭제 중 오류가 발생했습니다: "
@@ -536,7 +523,7 @@ public class RemoveFieldTool implements AgentTool {
                         )
                         .normalize();
 
-        if (!searchRoot.startsWith(workspaceRoot)) {
+        if (!LocalFileSafety.permits(workspaceRoot, searchRoot, false)) {
             throw new IllegalArgumentException(
                     "Workspace 외부 경로에는 접근할 수 없습니다."
             );
@@ -571,6 +558,7 @@ public class RemoveFieldTool implements AgentTool {
             paths.filter(
                             Files::isRegularFile
                     )
+                    .filter(path -> LocalFileSafety.permits(searchRoot, path, false))
                     .filter(
                             path ->
                                     !isIgnoredPath(
