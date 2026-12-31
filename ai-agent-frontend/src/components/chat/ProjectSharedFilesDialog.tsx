@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import axios from "axios";
+import {createPortal} from "react-dom";
 import {
     analyzeProjectFile, deleteProjectFile, getProjectChunk, listProjectFiles,
     projectFileUrl, uploadProjectFile, type ProjectChunkPreview,
@@ -157,7 +158,7 @@ export default function ProjectSharedFilesDialog({project, onClose}: {project: C
             : b.createdAt.localeCompare(a.createdAt));
     const preview = data?.files.find(f => f.id === previewId);
 
-    return <dialog ref={dialog} className="chat-project-dialog shared-files-dialog" aria-label="프로젝트 파일 관리"
+    return createPortal(<dialog ref={dialog} className="chat-project-dialog shared-files-dialog" aria-label="프로젝트 파일 관리"
         onCancel={event => {event.preventDefault();if (!busy) onClose();}}>
         <header><h2>프로젝트 파일 관리</h2><button type="button" aria-label="닫기" disabled={busy} onClick={onClose}>×</button></header>
         <p className="shared-files-summary"><strong>{project.icon} {project.name}</strong>
@@ -217,5 +218,5 @@ export default function ProjectSharedFilesDialog({project, onClose}: {project: C
         </article>)}</div>
         {preview && <><button type="button" onClick={() => setPreviewId(null)}>미리보기 닫기</button>
             <FilePreview key={preview.id + (preview.analyzedAt ?? "")} projectId={project.id} file={preview}/></>}
-    </dialog>;
+    </dialog>, document.body);
 }

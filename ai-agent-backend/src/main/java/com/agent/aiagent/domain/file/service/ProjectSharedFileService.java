@@ -122,7 +122,7 @@ public class ProjectSharedFileService {
                 }
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override public void afterCompletion(int completion) {
-                        if (completion != STATUS_COMMITTED) cleanup(target);
+                        if (completion == STATUS_ROLLED_BACK) cleanup(target);
                     }
                 });
                 return info(files.saveAndFlush(new ProjectSharedFile(id, projectId, name, target.toString(),

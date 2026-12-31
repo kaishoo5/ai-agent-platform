@@ -164,6 +164,25 @@ class ProjectSharedFileIntegrationTest {
     }
 
     @Test
+    void budgetRefusalAndImagePreviewDoNotStartUnapprovedAnalysis() throws Exception {
+        String p = project();
+        var image = service.upload(p, upload("image.png", "fixture image"));
+        assertThat(image.status()).isEqualTo(ProjectSharedFile.Status.PREVIEW_ONLY);
+        status(HttpStatus.BAD_REQUEST, () -> service.startAnalysis(p, image.id(), true));
+        assertThat(service.download(p, image.id(), true).extension()).isEqualTo("png");
+        var document = service.upload(p, upload("notes.txt", "fixture"));
+        status(HttpStatus.NOT_FOUND, () -> service.download(p, document.id(), true));
+        when(analysis.prepare(any())).thenThrow(new com.agent.aiagent.domain.usage.BudgetBlockedException("fixture"));
+        service.startAnalysis(p, document.id(), true);
+        tasks.remove().run();
+        assertThat(service.detail(p, document.id()).status()).isEqualTo(ProjectSharedFile.Status.FAILED);
+        assertThat(service.detail(p, document.id()).errorMessage()).contains("비용 한도");
+        assertThat(service.detail(p, document.id()).chunkCount()).isZero();
+        assertThat(tasks).isEmpty();
+        verify(analysis, times(1)).prepare(any());
+    }
+
+    @Test
     void deletionIntentSurvivesFilesystemFailureAndConcurrentProjectDeletion() throws Exception {
         String p = project();
         var f = service.upload(p, upload("notes.txt", "fixture"));

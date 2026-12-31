@@ -72,6 +72,7 @@ public class ProjectFileAnalysis {
         }
         return result;
     }
+
     private void prepareLocalVideo(ProjectSharedFile file, List<Text> texts) throws Exception {
         String id = file.getId();
         Path audio = null;
@@ -97,5 +98,4 @@ public class ProjectFileAnalysis {
             finally { if (audio != null) Files.deleteIfExists(audio); }
         }
     }
-
 }
