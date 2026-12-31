@@ -560,6 +560,7 @@ function SettingsPage() {
             <nav className="settings-rag-menu" aria-label="설정 메뉴">
                 <Link to="/settings/rag-search">RAG 검색 테스트 →</Link>
                 <Link to="/settings/prompt-templates">프롬프트 템플릿 →</Link>
+                <Link to="/settings/chat-personas">AI 역할 관리 →</Link>
             </nav>
 
             {errorMessage && !settings && (

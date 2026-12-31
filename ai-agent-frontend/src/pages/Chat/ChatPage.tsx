@@ -1,5 +1,6 @@
 import {useEffect} from "react";
 
+import ChatPersonaSelector from "../../components/chat/ChatPersonaSelector";
 import ChatInput from "../../components/chat/ChatInput";
 import ChatMessageList from "../../components/chat/ChatMessageList";
 import {useChatStore} from "../../store/chatStore";
@@ -43,6 +44,8 @@ function ChatPage() {
                         AI Agent Workspace
                     </span>
                 </div>
+
+                {activeRoom && <ChatPersonaSelector key={activeRoom.id} roomId={activeRoom.id} personaId={activeRoom.personaId}/>}
 
                 <div className="chat-header-status">
                     <span

@@ -28,6 +28,9 @@ public class ChatRoom {
     @Column(name = "PINNED", nullable = false)
     private boolean pinned;
 
+    @Column(name = "PERSONA_ID", length = 36)
+    private String personaId;
+
     @Column(name = "SUMMARY", columnDefinition = "LONGTEXT")
     private String summary;
 
@@ -78,6 +81,10 @@ public class ChatRoom {
             boolean pinned
     ) {
         this.pinned = pinned;
+    }
+
+    public void updatePersona(String personaId) {
+        this.personaId = personaId;
     }
 
     public void touch() {

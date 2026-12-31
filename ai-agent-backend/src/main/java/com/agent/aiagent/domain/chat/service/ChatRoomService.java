@@ -7,7 +7,9 @@ import com.agent.aiagent.domain.chat.repository.ChatMessageRepository;
 import com.agent.aiagent.domain.chat.repository.ChatRoomRepository;
 import com.agent.aiagent.domain.file.entity.GeneratedFile;
 import com.agent.aiagent.domain.file.repository.GeneratedFileRepository;
+import com.agent.aiagent.settings.service.ChatPersonaService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,16 +28,15 @@ public class ChatRoomService {
     private final ChatMessageRepository chatMessageRepository;
     private final GeneratedFileRepository generatedFileRepository;
 
-    @Transactional
+    private final ChatPersonaService chatPersonaService;
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChatRoomResponse createRoom(ChatRoomCreateRequest request) {
         String title = request == null
                 ? "새 채팅"
                 : normalizeTitle(request.title());
 
-        ChatRoom chatRoom = new ChatRoom(title);
-        ChatRoom savedChatRoom = chatRoomRepository.save(chatRoom);
-
-        return ChatRoomResponse.from(savedChatRoom);
+        return chatPersonaService.createRoom(title);
     }
 
     public List<ChatRoomResponse> getRooms() {

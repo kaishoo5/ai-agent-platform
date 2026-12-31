@@ -51,6 +51,7 @@ function ChatMessageList() {
     const clearSearchTarget = useChatStore(state => state.clearSearchTarget);
     const handledSearchToken = useRef<number | null>(null);
 
+    const personaUpdatingRoomId = useChatStore((state) => state.personaUpdatingRoomId);
     const isGenerating = useChatStore(
         (state) => state.isGenerating,
     );
@@ -278,6 +279,7 @@ function ChatMessageList() {
     ): Promise<void> => {
         if (
             !activeRoomId
+            || (personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
             || isGenerating
         ) {
             return;
@@ -505,6 +507,7 @@ function ChatMessageList() {
     ): Promise<void> => {
         if (
             !activeRoomId
+            || (personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
             || isGenerating
         ) {
             return;
