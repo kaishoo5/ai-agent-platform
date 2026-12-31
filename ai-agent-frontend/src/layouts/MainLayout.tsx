@@ -3,12 +3,14 @@ import {NavLink, Outlet, useLocation, useNavigate,} from "react-router-dom";
 
 import ChatSearchDialog from "../components/chat/ChatSearchDialog";
 import ChatRoomList from "../components/chat/ChatRoomList";
+import {useChatStore} from "../store/chatStore";
 import ThemeToggle from "../components/common/ThemeToggle";
 
 function MainLayout() {
     const location = useLocation();
     const navigate = useNavigate();
     const [searchOpen, setSearchOpen] = useState(false);
+    useEffect(() => {void useChatStore.getState().loadProjects();}, []);
 
     useEffect(() => {
         const handleSearchShortcut = (event: KeyboardEvent): void => {

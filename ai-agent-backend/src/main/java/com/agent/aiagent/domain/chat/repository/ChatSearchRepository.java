@@ -19,11 +19,13 @@ public class ChatSearchRepository {
                 FROM chat_message
                 GROUP BY ROOM_ID
             )
-            SELECT r.ID AS room_id, r.TITLE AS title, FALSE AS title_matched,
+            SELECT r.ID AS room_id, r.TITLE AS title, r.PROJECT_ID AS project_id, pr.NAME AS project_name, FALSE AS title_matched,
                    NULL AS message_id, NULL AS message_role, NULL AS preview,
                    COALESCE(a.last_message_at, r.CREATED_AT) AS last_conversation_at
             FROM chat_room r
             LEFT JOIN room_activity a ON a.ROOM_ID = r.ID
+            LEFT JOIN chat_project pr ON pr.ID = r.PROJECT_ID
+            WHERE (:scope = 0 OR (:scope = 1 AND r.PROJECT_ID IS NULL) OR (:scope = 2 AND r.PROJECT_ID = :project))
             ORDER BY last_conversation_at DESC, r.ID ASC
             LIMIT :limit OFFSET :offset
             """;
@@ -40,15 +42,18 @@ public class ChatSearchRepository {
                 JOIN chat_room r ON r.ID = m.ROOM_ID
                 WHERE LOWER(m.ROLE) IN ('user', 'assistant')
                   AND LOWER(m.CONTENT) LIKE LOWER(:pattern) ESCAPE '!'
+                  AND (:scope = 0 OR (:scope = 1 AND r.PROJECT_ID IS NULL) OR (:scope = 2 AND r.PROJECT_ID = :project))
             ), page_rooms AS (
-                SELECT r.ID AS room_id, r.TITLE AS title,
+                SELECT r.ID AS room_id, r.TITLE AS title, r.PROJECT_ID AS project_id, pr.NAME AS project_name,
                        LOWER(r.TITLE) LIKE LOWER(:pattern) ESCAPE '!' AS title_matched,
                        mm.ID AS message_id,
                        COALESCE(a.last_message_at, r.CREATED_AT) AS last_conversation_at
                 FROM chat_room r
                 LEFT JOIN room_activity a ON a.ROOM_ID = r.ID
                 LEFT JOIN matching_messages mm ON mm.ROOM_ID = r.ID AND mm.match_rank = 1
-                WHERE LOWER(r.TITLE) LIKE LOWER(:pattern) ESCAPE '!' OR mm.ID IS NOT NULL
+                LEFT JOIN chat_project pr ON pr.ID = r.PROJECT_ID
+                WHERE (LOWER(r.TITLE) LIKE LOWER(:pattern) ESCAPE '!' OR mm.ID IS NOT NULL)
+                  AND (:scope = 0 OR (:scope = 1 AND r.PROJECT_ID IS NULL) OR (:scope = 2 AND r.PROJECT_ID = :project))
                 ORDER BY title_matched DESC, last_conversation_at DESC, r.ID ASC
                 LIMIT :limit OFFSET :offset
             ), preview_positions AS (
@@ -63,7 +68,7 @@ public class ChatSearchRepository {
                        SUBSTRING(m.CONTENT, p.preview_start, 320),
                        IF(CHAR_LENGTH(m.CONTENT) >= p.preview_start + 320, '…', '')
                    ) END AS preview,
-                   p.last_conversation_at
+                   p.last_conversation_at, p.project_id, p.project_name
             FROM preview_positions p
             LEFT JOIN chat_message m ON m.ID = p.message_id
             ORDER BY p.title_matched DESC, p.last_conversation_at DESC, p.room_id ASC
@@ -72,6 +77,11 @@ public class ChatSearchRepository {
     private final NamedParameterJdbcTemplate jdbc;
 
     public List<ChatSearchResponse.Hit> find(String keyword, int limit, long offset) {
+        return find(keyword, limit, offset, null);
+    }
+
+    public List<ChatSearchResponse.Hit> find(String keyword, int limit, long offset, String projectId) {
+        int scope = projectId == null || projectId.isBlank() ? 0 : "general".equals(projectId) ? 1 : 2;
         String sql = keyword.isEmpty() ? RECENT_ROOMS : SEARCH_ROOMS;
 
         return jdbc.query(
@@ -80,7 +90,9 @@ public class ChatSearchRepository {
                         "keyword", keyword,
                         "pattern", "%" + escapeLike(keyword) + "%",
                         "limit", limit,
-                        "offset", offset
+                        "offset", offset,
+                        "scope", scope,
+                        "project", projectId == null ? "" : projectId
                 ),
                 (rs, row) -> new ChatSearchResponse.Hit(
                         rs.getString("room_id"),
@@ -89,7 +101,9 @@ public class ChatSearchRepository {
                         rs.getString("message_id"),
                         rs.getString("message_role"),
                         rs.getString("preview"),
-                        rs.getObject("last_conversation_at", LocalDateTime.class)
+                        rs.getObject("last_conversation_at", LocalDateTime.class),
+                        rs.getString("project_id"),
+                        rs.getString("project_name")
                 )
         );
     }

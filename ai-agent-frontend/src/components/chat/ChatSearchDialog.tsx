@@ -40,6 +40,8 @@ export default function ChatSearchDialog({onClose, onSelected}: ChatSearchDialog
     const requestRef = useRef<AbortController | null>(null);
     const selectionRef = useRef<AbortController | null>(null);
     const version = useRef(0);
+    const projects = useChatStore(state => state.projects);
+    const [projectId, setProjectId] = useState("");
     const [query, setQuery] = useState("");
     const [page, setPage] = useState(0);
     const [retry, setRetry] = useState(0);
@@ -70,7 +72,7 @@ export default function ChatSearchDialog({onClose, onSelected}: ChatSearchDialog
         const currentVersion = version.current;
 
         const timer = window.setTimeout(() => {
-            searchChatRooms(query, page, controller.signal).then(response => {
+            searchChatRooms(query, page, controller.signal, projectId).then(response => {
                 if (controller.signal.aborted || version.current !== currentVersion) {
                     return;
                 }
@@ -94,7 +96,7 @@ export default function ChatSearchDialog({onClose, onSelected}: ChatSearchDialog
             window.clearTimeout(timer);
             controller.abort();
         };
-    }, [query, page, retry]);
+    }, [query, page, retry, projectId]);
 
     function changeQuery(value: string) {
         if (value === query) {
@@ -103,6 +105,17 @@ export default function ChatSearchDialog({onClose, onSelected}: ChatSearchDialog
         version.current++;
         requestRef.current?.abort();
         setQuery(value);
+        setPage(0);
+        setItems([]);
+        setHasMore(false);
+        setError("");
+        setLoading(true);
+    }
+
+    function changeProject(value: string) {
+        version.current++;
+        requestRef.current?.abort();
+        setProjectId(value);
         setPage(0);
         setItems([]);
         setHasMore(false);
@@ -188,6 +201,13 @@ export default function ChatSearchDialog({onClose, onSelected}: ChatSearchDialog
                         }}>×</button>
                     )}
                 </div>
+                <label className="chat-search-project-filter">프로젝트
+                    <select aria-label="검색 프로젝트" value={projectId} disabled={selecting} onChange={e => changeProject(e.target.value)}>
+                        <option value="">전체 채팅</option>
+                        <option value="general">일반 채팅</option>
+                        {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                </label>
                 <div className="chat-search-label">{query.trim() ? "검색 결과" : "최근 채팅"}</div>
                 <div className="chat-search-results" aria-busy={loading || selecting}>
                     {error && <div className="chat-search-status" role="alert">{error}</div>}
@@ -203,6 +223,7 @@ export default function ChatSearchDialog({onClose, onSelected}: ChatSearchDialog
                                 <strong><HighlightedText text={item.title} query={query} /></strong>
                                 <time dateTime={item.lastConversationAt}>{formatDate(item.lastConversationAt)}</time>
                             </div>
+                            <small className="chat-search-project-name">{item.projectName ?? "일반 채팅"}</small>
                             {item.preview && (
                                 <p>
                                     {item.messageRole && <span className="chat-search-role">

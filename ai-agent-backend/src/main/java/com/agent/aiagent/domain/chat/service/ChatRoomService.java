@@ -36,7 +36,7 @@ public class ChatRoomService {
                 ? "새 채팅"
                 : normalizeTitle(request.title());
 
-        return chatPersonaService.createRoom(title);
+        return chatPersonaService.createRoom(title, request == null ? null : request.projectId());
     }
 
     public List<ChatRoomResponse> getRooms() {

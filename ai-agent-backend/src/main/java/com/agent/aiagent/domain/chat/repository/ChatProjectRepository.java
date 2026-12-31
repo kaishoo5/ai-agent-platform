@@ -1,0 +1,19 @@
+package com.agent.aiagent.domain.chat.repository;
+
+import com.agent.aiagent.domain.chat.entity.ChatProject;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
+
+public interface ChatProjectRepository extends JpaRepository<ChatProject, String> {
+    boolean existsByNameKey(String nameKey);
+    boolean existsByNameKeyAndIdNot(String nameKey, String id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from ChatProject p where p.id = :id")
+    Optional<ChatProject> lock(@Param("id") String id);
+}

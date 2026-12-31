@@ -11,6 +11,8 @@ import {
     updateChatRoomPinned,
     updateChatRoomTitle,
 } from "../api/chatApi";
+import {createChatProject, deleteChatProject, favoriteChatProject, getChatProjects, moveChatRoom, updateChatProject} from "../api/chatProjectApi";
+import type {ChatProject, ChatProjectDraft} from "../types/chatProject";
 import {assignChatPersona} from "../api/chatPersonaApi";
 import {updateChatRoomModels} from "../api/chatRoomModelApi";
 import type {ChatRoomModelSelection} from "../types/chatRoomModel";
@@ -35,6 +37,19 @@ const titleRefreshes = new Set<string>();
 let personaRevision = 0;
 const personaRevisions = new Map<string, number>();
 let modelRevision = 0;
+let projectRevision = 0;
+const projectRoomRevisions = new Map<string, number>();
+let projectLoad: Promise<void> | null = null;
+const EXPANSION_KEY = "ai-agent-project-expansion";
+function storedExpansion(): Record<string, boolean> {
+    try {
+        const value = JSON.parse(localStorage.getItem(EXPANSION_KEY) ?? "{}") as unknown;
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+            return Object.fromEntries(Object.entries(value).filter(([, flag]) => typeof flag === "boolean"));
+        }
+    } catch { /* unavailable or invalid storage */ }
+    return {};
+}
 const modelRevisions = new Map<string, number>();
 const titlePending = (room: ChatRoom | undefined) =>
     room?.titleState === "ELIGIBLE" || room?.titleState === "RUNNING";
@@ -55,6 +70,17 @@ interface ChatStore {
     watchAutoTitle: (roomId: string) => Promise<void>;
 
     rooms: ChatRoom[];
+    projects: ChatProject[];
+    expandedProjects: Record<string, boolean>;
+    setProjectExpanded: (id: string, expanded: boolean) => void;
+    projectsLoaded: boolean;
+    projectError: string | null;
+    projectBusy: boolean;
+    loadProjects: () => Promise<void>;
+    saveProject: (draft: ChatProjectDraft, id?: string) => Promise<ChatProject>;
+    favoriteProject: (id: string, favorite: boolean) => Promise<void>;
+    deleteProject: (id: string) => Promise<void>;
+    moveRoom: (id: string, projectId: string | null) => Promise<void>;
 
     activeRoomId: string | null;
 
@@ -94,7 +120,7 @@ interface ChatStore {
 
     loadRooms: () => Promise<void>;
 
-    createRoom: () => Promise<string>;
+    createRoom: (projectId?: string | null) => Promise<string>;
 
     setActiveRoom: (
         roomId: string,
@@ -194,6 +220,7 @@ export const useChatStore = create<ChatStore>((
 
     openSearchResult: async (hit, signal) => {
         const initialRoom = get().rooms.find(room => room.id === hit.roomId);
+        const initialProjectVersion = projectRevision;
         const [response, messages, files] = await Promise.all([
             getChatRoom(hit.roomId, signal),
             getChatRoomMessages(hit.roomId, signal),
@@ -218,6 +245,8 @@ export const useChatStore = create<ChatStore>((
         const preserveFiles = currentRoom && currentRoom.files !== initialRoom?.files;
         const room: ChatRoom = {
             ...response,
+            ...(currentRoom && (projectRoomRevisions.get(hit.roomId) ?? 0) > initialProjectVersion
+                ? {projectId: currentRoom.projectId} : {}),
             messages: preserveMessages ? currentRoom.messages : messages,
             files: preserveFiles ? currentRoom.files : files,
         };
@@ -229,11 +258,93 @@ export const useChatStore = create<ChatStore>((
             activeRoomId: room.id,
             searchTarget: hit.messageId ? {roomId: room.id, messageId: hit.messageId, token: ++searchToken} : null,
         });
+        if (room.projectId) {
+            get().setProjectExpanded(room.projectId, true);
+            if (!get().projects.some(p => p.id === room.projectId)) void get().loadProjects();
+        }
         localStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, room.id);
         return true;
     },
 
     rooms: [],
+    projects: [],
+    expandedProjects: storedExpansion(),
+    setProjectExpanded: (id, expanded) => {
+        const next = {...get().expandedProjects, [id]: expanded};
+        try {localStorage.setItem(EXPANSION_KEY, JSON.stringify(next));} catch { /* optional persistence */ }
+        set({expandedProjects: next});
+    },
+    projectsLoaded: false,
+    projectError: null,
+    projectBusy: false,
+
+    loadProjects: async () => {
+        if (projectLoad) return projectLoad;
+        const revision = projectRevision;
+        projectLoad = (async () => {
+            try {
+                const projects = await getChatProjects();
+                if (revision === projectRevision) set({projects, projectsLoaded: true, projectError: null});
+            } catch {
+                set({projectError: "프로젝트 목록을 불러오지 못했습니다."});
+            } finally {projectLoad = null;}
+        })();
+        return projectLoad;
+    },
+
+    saveProject: async (draft, id) => {
+        if (get().projectBusy) throw new Error("프로젝트 처리 중입니다.");
+        set({projectBusy: true});
+        try {
+            const project = id ? await updateChatProject(id, draft) : await createChatProject(draft);
+            projectRevision++;
+            set(state => ({projects: [...state.projects.filter(p => p.id !== project.id), project]}));
+            if (!id) get().setProjectExpanded(project.id, true);
+            return project;
+        } finally {set({projectBusy: false});}
+    },
+
+    favoriteProject: async (id, favorite) => {
+        if (get().projectBusy) throw new Error("프로젝트 처리 중입니다.");
+        set({projectBusy: true});
+        try {
+            const updated = await favoriteChatProject(id, favorite);
+            projectRevision++;
+            set(state => ({projects: state.projects.map(p => p.id === id ? updated : p)}));
+        } finally {set({projectBusy: false});}
+    },
+
+    deleteProject: async (id) => {
+        if (get().projectBusy) throw new Error("프로젝트 처리 중입니다.");
+        const state = get();
+        if (state.rooms.some(r => r.projectId === id && r.id === state.generatingRoomId)) {
+            throw new Error("응답 생성 중인 채팅방이 있습니다.");
+        }
+        set({projectBusy: true});
+        try {
+            await deleteChatProject(id);
+            const revision = ++projectRevision;
+            set(current => ({
+                projects: current.projects.filter(p => p.id !== id),
+                rooms: current.rooms.map(r => {
+                    if (r.projectId !== id) return r;
+                    projectRoomRevisions.set(r.id, revision);
+                    return {...r, projectId: null};
+                }),
+            }));
+        } finally {set({projectBusy: false});}
+    },
+
+    moveRoom: async (id, projectId) => {
+        if (get().projectBusy || get().generatingRoomId === id) throw new Error("현재 채팅방을 이동할 수 없습니다.");
+        set({projectBusy: true});
+        try {
+            const response = await moveChatRoom(id, projectId);
+            projectRoomRevisions.set(id, ++projectRevision);
+            set(state => ({rooms: state.rooms.map(r => r.id === id ? {...r, projectId: response.projectId ?? null} : r)}));
+            if (response.projectId) get().setProjectExpanded(response.projectId, true);
+        } finally {set({projectBusy: false});}
+    },
 
     activeRoomId: null,
 
@@ -460,11 +571,13 @@ export const useChatStore = create<ChatStore>((
     refreshRooms: async () => {
         const revision = personaRevision;
         const modelsRevision = modelRevision;
+        const projectsRevision = projectRevision;
         try {
             const roomResponses = await getChatRooms();
 
             set((state) => ({
-                rooms: roomResponses.map((roomResponse) => {
+                rooms: [...state.rooms.filter(r => !roomResponses.some(response => response.id === r.id)
+                    && (projectRoomRevisions.get(r.id) ?? 0) > projectsRevision), ...roomResponses.map((roomResponse) => {
                     const existingRoom = state.rooms.find(
                         (room) => room.id === roomResponse.id,
                     );
@@ -479,10 +592,12 @@ export const useChatStore = create<ChatStore>((
                             ? {personaId: existingRoom.personaId} : {}),
                         ...(existingRoom && (modelRevisions.get(existingRoom.id) ?? 0) > modelsRevision
                             ? {modelSelection: existingRoom.modelSelection} : {}),
+                        ...(existingRoom && (projectRoomRevisions.get(existingRoom.id) ?? 0) > projectsRevision
+                            ? {projectId: existingRoom.projectId} : {}),
                         messages: existingRoom?.messages ?? [],
                         files: existingRoom?.files ?? [],
                     };
-                }),
+                })],
             }));
         } catch (error) {
             console.error(
@@ -492,7 +607,7 @@ export const useChatStore = create<ChatStore>((
         }
     },
 
-    createRoom: async () => {
+    createRoom: async (projectId = null) => {
         const {
             rooms,
             activeRoomId,
@@ -505,13 +620,21 @@ export const useChatStore = create<ChatStore>((
         if (
             activeRoom
             && activeRoom.messages.length === 0
+            && activeRoom.files.length === 0
+            && projectId === null
+            && (activeRoom.projectId ?? null) === projectId
+            && get().generatingRoomId !== activeRoom.id
         ) {
             return activeRoom.id;
         }
 
+        if (get().projectBusy) throw new Error("프로젝트 처리 중입니다.");
+        set({projectBusy: true});
         const roomResponse = await createChatRoom({
             title: "새 채팅",
-        });
+            projectId,
+        }).finally(() => set({projectBusy: false}));
+        projectRoomRevisions.set(roomResponse.id, ++projectRevision);
 
         const room: ChatRoom = {
             ...roomResponse,
@@ -528,6 +651,7 @@ export const useChatStore = create<ChatStore>((
             searchTarget: null,
         }));
 
+        if (room.projectId) get().setProjectExpanded(room.projectId, true);
         localStorage.setItem(
             ACTIVE_ROOM_STORAGE_KEY,
             room.id,
@@ -549,6 +673,7 @@ export const useChatStore = create<ChatStore>((
 
         const initialRoom = get().rooms.find(room => room.id === roomId);
         const initialGeneratingRoomId = get().generatingRoomId;
+        if (initialRoom?.projectId) get().setProjectExpanded(initialRoom.projectId, true);
         set((state) => ({
             activeRoomId: roomId,
             searchTarget: state.activeRoomId === roomId ? state.searchTarget : null,

@@ -24,9 +24,12 @@ function ChatPage() {
         (state) => state.isGenerating,
     );
 
+    const projects = useChatStore(state => state.projects);
     const activeRoom = rooms.find(
         (room) => room.id === activeRoomId,
     );
+
+    const project = projects.find(p => p.id === activeRoom?.projectId);
 
     useEffect(() => {
         void loadRooms();
@@ -42,14 +45,14 @@ function ChatPage() {
                         {activeRoom?.title || "New conversation"}
                     </strong>
 
-                    <span>
-                        AI Agent Workspace
+                    <span title={project?.name}>
+                        {project ? `${project.icon} ${project.name}` : "AI Agent Workspace"}
                     </span>
                 </div>
 
                 {activeRoom && <div className="chat-header-model-controls">
-                    <ChatPersonaSelector key={activeRoom.id} roomId={activeRoom.id} personaId={activeRoom.personaId}/>
-                    <ChatRoomModelSelector key={activeRoom.id} roomId={activeRoom.id} selection={activeRoom.modelSelection}/>
+                    <ChatPersonaSelector key={`persona-${activeRoom.id}`} roomId={activeRoom.id} personaId={activeRoom.personaId}/>
+                    <ChatRoomModelSelector key={`model-${activeRoom.id}`} roomId={activeRoom.id} selection={activeRoom.modelSelection}/>
                 </div>}
 
                 <div className="chat-header-status">

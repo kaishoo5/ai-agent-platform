@@ -75,6 +75,7 @@ export interface ChatRoom {
     id: string;
     title: string;
     titleState?: "LEGACY" | "ELIGIBLE" | "RUNNING" | "CLOSED" | "MANUAL";
+    projectId?: string | null;
     personaId?: string | null;
     modelSelection?: ChatRoomModelSelection;
     pinned: boolean;
@@ -88,6 +89,7 @@ export interface ChatRoomResponse {
     id: string;
     title: string;
     titleState?: "LEGACY" | "ELIGIBLE" | "RUNNING" | "CLOSED" | "MANUAL";
+    projectId?: string | null;
     personaId?: string | null;
     modelSelection?: ChatRoomModelSelection;
     pinned: boolean;
@@ -99,6 +101,8 @@ export interface ChatSearchHit {
     roomId: string;
     title: string;
     titleMatched: boolean;
+    projectId?: string | null;
+    projectName?: string | null;
     messageId: string | null;
     messageRole: string | null;
     preview: string | null;
@@ -114,6 +118,7 @@ export interface ChatSearchPage {
 
 export interface ChatRoomCreateRequest {
     title: string;
+    projectId?: string | null;
 }
 
 export interface ChatRoomTitleUpdateRequest {

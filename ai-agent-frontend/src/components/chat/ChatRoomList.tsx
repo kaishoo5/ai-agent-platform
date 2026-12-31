@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {useNavigate} from "react-router-dom";
 import {useChatStore} from "../../store/chatStore";
+import ChatProjectDialog, {type ProjectDialogMode} from "./ChatProjectDialog";
 import type {ChatRoom} from "../../types/chat";
 
 interface ChatRoomListProps {
@@ -13,6 +14,17 @@ function ChatRoomList({
                           onOpenSearch,
                       }: ChatRoomListProps) {
     const navigate = useNavigate();
+    const [projectDialog, setProjectDialog] = useState<ProjectDialogMode | null>(null);
+    const [projectMenu, setProjectMenu] = useState<string | null>(null);
+    const [projectError, setProjectError] = useState("");
+    const projects = useChatStore(state => state.projects);
+    const projectsLoaded = useChatStore(state => state.projectsLoaded);
+    const listError = useChatStore(state => state.projectError);
+    const projectBusy = useChatStore(state => state.projectBusy);
+    const expanded = useChatStore(state => state.expandedProjects);
+    const setExpanded = useChatStore(state => state.setProjectExpanded);
+    const generatingRoomId = useChatStore(state => state.generatingRoomId);
+    const initialized = useChatStore(state => state.isInitialized);
 
     const [
         deleteConfirmRoomId,
@@ -100,9 +112,9 @@ function ChatRoomList({
         };
     }, [menuRoomId]);
 
-    const handleCreateRoom = async (): Promise<void> => {
+    const handleCreateRoom = async (projectId: string | null = null): Promise<void> => {
         try {
-            await createRoom();
+            await createRoom(projectId);
 
             window.dispatchEvent(
                 new Event("chat:new-room"),
@@ -111,10 +123,8 @@ function ChatRoomList({
             navigate("/");
             onRoomSelected?.();
         } catch (error) {
-            console.error(
-                "채팅방 생성 중 오류가 발생했습니다.",
-                error,
-            );
+            setProjectError("채팅방을 생성하지 못했습니다. 프로젝트 상태를 확인해 주세요.");
+            console.error("채팅방 생성 중 오류가 발생했습니다.", error);
         }
     };
 
@@ -214,8 +224,23 @@ function ChatRoomList({
         }
     };
 
-    const pinnedRooms = rooms.filter((room) => room.pinned);
-    const recentRooms = rooms.filter((room) => !room.pinned);
+    const sortedRooms = (items: ChatRoom[]) => [...items].sort((a, b) =>
+        Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    const general = sortedRooms(rooms.filter(room => !room.projectId));
+    const pinnedRooms = general.filter(room => room.pinned);
+    const recentRooms = general.filter(room => !room.pinned);
+    const grouped = new Map<string, ChatRoom[]>();
+    for (const room of rooms) {
+        if (!room.projectId) continue;
+        const group = grouped.get(room.projectId) ?? [];
+        group.push(room);
+        grouped.set(room.projectId, group);
+    }
+    const activity = (id: string, updatedAt: string) =>
+        (grouped.get(id) ?? []).reduce((last, room) => room.updatedAt > last ? room.updatedAt : last, updatedAt);
+    const ordered = [...projects].sort((a, b) => Number(b.favorite) - Number(a.favorite)
+        || activity(b.id, b.updatedAt).localeCompare(activity(a.id, a.updatedAt)) || a.id.localeCompare(b.id));
+    const orphaned = rooms.filter(r => r.projectId && !projects.some(p => p.id === r.projectId));
 
     const renderRoom = (
         room: ChatRoom,
@@ -390,6 +415,10 @@ function ChatRoomList({
                                     <span aria-hidden="true">✎</span>
                                     <span>이름 변경</span>
                                 </button>
+                                <button type="button" role="menuitem" disabled={projectBusy || generatingRoomId === room.id}
+                                    onClick={() => {setMenuRoomId(null);setProjectDialog({kind: "move", room});}}>
+                                    <span aria-hidden="true">↪</span><span>프로젝트로 이동</span>
+                                </button>
 
                                 <div className="chat-room-menu-divider" />
 
@@ -483,6 +512,47 @@ function ChatRoomList({
             </button>
 
             <div className="chat-room-list">
+                <div className="chat-project-list">
+                    <button type="button" disabled={projectBusy || !projectsLoaded} onClick={() => setProjectDialog({kind: "create"})}>＋ 프로젝트 생성</button>
+                    {listError && <div className="chat-project-empty" role="alert">{listError}
+                        <button type="button" onClick={() => void useChatStore.getState().loadProjects()}>새로고침</button></div>}
+                    {projectError && <div role="alert" className="project-error">{projectError}</div>}
+                    {projectsLoaded && !ordered.length && <div className="chat-project-empty">프로젝트가 없습니다.</div>}
+                    {ordered.map(project => {
+                        const children = sortedRooms(grouped.get(project.id) ?? []);
+                        const count = initialized ? children.length : project.roomCount;
+                        const open = expanded[project.id] ?? false;
+                        return <div key={project.id} className="chat-project-group">
+                            <div className="chat-project-row">
+                                <button type="button" className="chat-project-toggle" title={project.name}
+                                    aria-expanded={open} onClick={() => setExpanded(project.id, !open)}>
+                                    <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+                                    <span style={{color: project.color}}>{project.icon}</span>
+                                    <span className="chat-project-name">{project.favorite ? "★ " : ""}{project.name}</span>
+                                    <small className="chat-project-count">{count}</small>
+                                </button>
+                                <button type="button" title="프로젝트 새 채팅" aria-label={project.name + " 새 채팅"}
+                                    disabled={projectBusy} onClick={() => void handleCreateRoom(project.id)}>＋</button>
+                                <button type="button" title="프로젝트 메뉴" aria-label={project.name + " 메뉴"}
+                                    aria-expanded={projectMenu === project.id} onClick={() => setProjectMenu(projectMenu === project.id ? null : project.id)}>⋯</button>
+                            </div>
+                            {projectMenu === project.id && <div className="chat-project-actions">
+                                <button type="button" disabled={projectBusy} onClick={() => {
+                                    setProjectMenu(null);
+                                    void useChatStore.getState().favoriteProject(project.id, !project.favorite)
+                                        .catch(() => setProjectError("즐겨찾기를 변경하지 못했습니다."));
+                                }}>{project.favorite ? "즐겨찾기 해제" : "즐겨찾기"}</button>
+                                <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setProjectDialog({kind: "edit", project});}}>수정</button>
+                                <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setProjectDialog({kind: "delete", project});}}>삭제</button>
+                            </div>}
+                            {open && <div className="chat-project-rooms">
+                                {children.length ? children.map(renderRoom) : <div className="chat-project-empty">채팅방 없음</div>}
+                            </div>}
+                        </div>;
+                    })}
+                </div>
+                {orphaned.length > 0 && <><div className="chat-room-header">프로젝트 조회 필요</div>{sortedRooms(orphaned).map(renderRoom)}</>}
+                <div className="chat-room-header">일반 채팅</div>
                 {pinnedRooms.length > 0 && (
                     <>
                         <div className="chat-room-header">
@@ -501,6 +571,7 @@ function ChatRoomList({
                     </>
                 )}
             </div>
+            {projectDialog && <ChatProjectDialog mode={projectDialog} onClose={() => setProjectDialog(null)}/>}
         </section>
     );
 }
