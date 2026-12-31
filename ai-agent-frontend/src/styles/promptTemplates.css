@@ -1,0 +1,181 @@
+.prompt-page, .prompt-panel, .prompt-card {
+    min-width: 0;
+}
+
+.prompt-panel, .prompt-card, .prompt-form {
+    display: grid;
+    gap: 12px;
+}
+
+.prompt-panel {
+    padding: 18px;
+    margin-bottom: 16px;
+    background: var(--theme-surface);
+    color: var(--theme-text);
+    border: 1px solid var(--theme-border);
+    border-radius: 12px;
+}
+
+.prompt-panel h3, .prompt-form h3 {
+    margin: 0;
+}
+
+.prompt-filters, .prompt-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.prompt-card {
+    padding: 12px;
+    border: 1px solid var(--theme-border);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    align-content: start;
+}
+
+.prompt-card small, .prompt-picker small, .prompt-form small {
+    color: var(--theme-text-secondary);
+}
+
+.prompt-card pre {
+    margin: 0;
+    max-height: 160px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+}
+
+.prompt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.prompt-actions button, .prompt-picker header button {
+    padding: 7px 10px;
+    border: 1px solid var(--theme-border);
+    border-radius: 7px;
+    background: var(--theme-surface-strong);
+    color: var(--theme-text);
+    cursor: pointer;
+}
+
+.prompt-actions button:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+.prompt-filters label, .prompt-form label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--theme-text-secondary);
+}
+
+.prompt-filters input, .prompt-filters select, .prompt-form input:not([type="checkbox"]),
+.prompt-form select, .prompt-form textarea, .prompt-picker input {
+    width: 100%;
+    min-width: 0;
+    padding: 9px;
+    border: 1px solid var(--theme-border);
+    border-radius: 7px;
+    background: var(--theme-input);
+    color: var(--theme-text);
+    font: inherit;
+}
+
+.prompt-form textarea {
+    resize: vertical;
+}
+
+.prompt-form .prompt-checkbox {
+    display: flex;
+    align-items: center;
+}
+
+.prompt-dialog {
+    width: min(580px, calc(100vw - 28px));
+    max-height: 85dvh;
+    overflow: auto;
+    margin: auto;
+    padding: 20px;
+    border: 1px solid var(--theme-border);
+    border-radius: 12px;
+    background: var(--theme-surface);
+    color: var(--theme-text);
+}
+
+.prompt-dialog::backdrop {
+    background: rgba(0, 0, 0, .6);
+}
+
+.prompt-error {
+    color: #e3949d;
+}
+
+.prompt-picker {
+    display: grid;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--theme-border);
+    background: var(--theme-surface);
+    color: var(--theme-text);
+    font-size: 12px;
+}
+
+.prompt-picker header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.prompt-picker-list {
+    display: grid;
+    max-height: min(220px, 30dvh);
+    overflow-y: auto;
+    gap: 3px;
+}
+
+.prompt-picker-list button {
+    display: grid;
+    gap: 3px;
+    text-align: left;
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--theme-text);
+    background: transparent;
+    cursor: pointer;
+}
+
+.prompt-picker-list button.selected, .prompt-picker-list button:hover,
+.prompt-picker-list button:focus-visible {
+    background: var(--theme-surface-strong);
+    border-color: var(--theme-border);
+}
+
+.prompt-picker-list button small, .prompt-picker-list button strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-rag-menu {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+@media (max-width: 640px) {
+    .prompt-filters, .prompt-grid {
+        grid-template-columns: 1fr;
+    }
+    .prompt-panel {
+        padding: 12px;
+    }
+}
