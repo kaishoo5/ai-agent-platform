@@ -27,6 +27,8 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -217,8 +219,10 @@ public class GeminiClient {
                 return Flux.error(new ChatModelFailure("Gemini API Key가 설정되지 않았습니다."));
             }
 
+            UsageContext context = ctx.getOrDefault(UsageContext.REACTOR_KEY, captured);
+            CallDiagnostics diagnostics = new CallDiagnostics("STREAM", selectedModel, context);
             UsageRecorder.Call usage = usageRecorder.begin("GEMINI", selectedModel,
-                    ctx.getOrDefault(UsageContext.REACTOR_KEY, captured),
+                    context,
                     containsMedia(requestBody), true, UsageBudgetEstimate.gemini(requestBody, containsMedia(requestBody)));
             log.info("Gemini 스트리밍 API 호출 시작. model={}, toolsEnabled={}",
                     selectedModel, requestBody.containsKey("tools"));
@@ -229,22 +233,25 @@ public class GeminiClient {
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.TEXT_EVENT_STREAM)
                     .bodyValue(requestBody)
-                    .retrieve()
-                    .onStatus(
-                            http -> http.isError(),
-                            response -> {
-                                usage.geminiHttpError(response.statusCode().value());
-                                return response.releaseBody().thenReturn(
-                                        ChatModelFailure.http(ModelProviderType.GEMINI, response.statusCode().value()));
-                            }
-                    )
-                    .bodyToFlux(new ParameterizedTypeReference<ServerSentEvent<String>>() {})
+                    .exchangeToFlux(response -> {
+                        int httpStatus = response.statusCode().value();
+                        diagnostics.headers(httpStatus);
+                        if (response.statusCode().isError()) {
+                            usage.geminiHttpError(httpStatus);
+                            return response.releaseBody().thenMany(
+                                    Flux.error(ChatModelFailure.http(ModelProviderType.GEMINI, httpStatus)));
+                        }
+                        return response.bodyToFlux(new ParameterizedTypeReference<ServerSentEvent<String>>() {});
+                    })
                     .mapNotNull(event -> {
                         String data = event.data();
                         if (data == null || data.isBlank()) {
                             return null;
                         }
-                        return objectMapper.readTree(data);
+                        diagnostics.phase = "DECODE_RESPONSE";
+                        JsonNode parsed = objectMapper.readTree(data);
+                        diagnostics.phase = "READ_RESPONSE";
+                        return parsed;
                     })
                     .timeout(REQUEST_TIMEOUT)
                     .doOnNext(usage::gemini)
@@ -253,7 +260,8 @@ public class GeminiClient {
                     .doOnCancel(() -> usage.finish(reactor.core.publisher.SignalType.CANCEL))
                     .doFinally(usage::finish)
                     .doOnComplete(() -> log.info("Gemini 스트리밍 API 완료. model={}", selectedModel))
-                    .doOnError(error -> log.warn("Gemini 스트리밍 API 오류. model={}, type={}", selectedModel, error.getClass().getSimpleName()));
+                    .doOnError(diagnostics::failed)
+                    .onErrorMap(error -> safeFailure(error));
         });
     }
 
@@ -561,6 +569,7 @@ public class GeminiClient {
         UsageRecorder.Call call = usageRecorder.begin("GEMINI", selectedModel, context,
                 containsMedia(requestBody), false, UsageBudgetEstimate.gemini(requestBody, containsMedia(requestBody)));
         String status = "FAILED";
+        CallDiagnostics diagnostics = new CallDiagnostics("GENERATE", selectedModel, context);
         try {
             String responseBody = webClient.post()
                     .uri("/v1beta/models/{model}:generateContent", selectedModel)
@@ -568,24 +577,22 @@ public class GeminiClient {
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
                     .bodyValue(requestBody)
-                    .retrieve()
-                    .onStatus(
-                            http -> http.isError(),
-                            response -> {
-                                int httpStatus = response.statusCode().value();
-                                call.geminiHttpError(httpStatus);
+                    .exchangeToMono(response -> {
+                        int httpStatus = response.statusCode().value();
+                        diagnostics.headers(httpStatus);
+                        if (response.statusCode().isError()) {
+                            call.geminiHttpError(httpStatus);
+                            if (httpStatus == 429) {
                                 return response.bodyToMono(String.class)
-                                    .defaultIfEmpty("")
-                                    .flatMap(body -> {
-                                        if (httpStatus == 429) {
-                                            return Mono.error(new GeminiRateLimitException(
-                                                    body, parseRetryDelaySeconds(body)));
-                                        }
-                                        return Mono.error(ChatModelFailure.http(ModelProviderType.GEMINI, httpStatus));
-                                    });
+                                        .defaultIfEmpty("")
+                                        .flatMap(body -> Mono.error(new GeminiRateLimitException(
+                                                body, parseRetryDelaySeconds(body))));
                             }
-                    )
-                    .bodyToMono(String.class)
+                            return response.releaseBody().then(Mono.error(
+                                    ChatModelFailure.http(ModelProviderType.GEMINI, httpStatus)));
+                        }
+                        return response.bodyToMono(String.class);
+                    })
                     .timeout(timeout)
                     .block();
 
@@ -593,21 +600,64 @@ public class GeminiClient {
                 throw new IllegalStateException("Gemini API 응답이 비어 있습니다.");
             }
 
+            diagnostics.phase = "DECODE_RESPONSE";
             JsonNode result = objectMapper.readTree(responseBody);
             call.gemini(result);
             status = "SUCCESS";
             log.info("Gemini API 호출 완료. model={}", selectedModel);
             return result;
-        } catch (WebClientRequestException e) {
-            log.warn("Gemini 연결 실패. type={}", e.getClass().getSimpleName());
-            throw new ChatModelFailure("Gemini API 서버에 연결하지 못했습니다.");
         } catch (Exception e) {
-            if (e instanceof IllegalStateException) {
-                throw e;
-            }
-            throw new IllegalStateException("Gemini API 호출 중 오류가 발생했습니다.", e);
+            diagnostics.failed(e);
+            throw safeFailure(e);
         } finally {
             call.finish(status);
+        }
+    }
+
+    private static ChatModelFailure safeFailure(Throwable error) {
+        if (error instanceof ChatModelFailure failure) return failure;
+        if (CallDiagnostics.timedOut(error)) {
+            return new ChatModelFailure("Gemini API 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.");
+        }
+        if (error instanceof WebClientRequestException) {
+            return new ChatModelFailure("Gemini API 서버에 연결하지 못했습니다.");
+        }
+        // Do not attach the raw exception: upstream bodies, headers and URLs may contain secrets.
+        return new ChatModelFailure("Gemini API 응답을 처리하지 못했습니다.");
+    }
+
+    /** One diagnostic per actual HTTP attempt; no throwable messages, bodies or stack traces. */
+    private static final class CallDiagnostics {
+        private final String operation;
+        private final String model;
+        private final UsageContext context;
+        private final long started = System.nanoTime();
+        private volatile Integer httpStatus;
+        private volatile String phase = "CONNECT_OR_SEND";
+
+        private CallDiagnostics(String operation, String model, UsageContext context) {
+            this.operation = operation;
+            this.model = model;
+            this.context = context;
+        }
+
+        private void headers(int status) {
+            httpStatus = status;
+            phase = status >= 400 ? "HTTP_STATUS" : "READ_RESPONSE";
+        }
+
+        private void failed(Throwable error) {
+            log.warn("Gemini API 호출 실패. operation={}, stage={}, httpStatus={}, exceptionType={}, model={}, roomId={}, durationMs={}, timeout={}",
+                    operation, phase, httpStatus, error.getClass().getSimpleName(), model, context.roomId(),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), timedOut(error));
+        }
+
+        private static boolean timedOut(Throwable error) {
+            for (int depth = 0; error != null && depth < 16; depth++, error = error.getCause()) {
+                if (error instanceof TimeoutException || error instanceof java.net.SocketTimeoutException
+                        || error.getClass().getSimpleName().endsWith("TimeoutException")) return true;
+            }
+            return false;
         }
     }
 

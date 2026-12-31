@@ -874,7 +874,7 @@ public class ChatStreamingExecutor {
         String roomId =
                 request.getRoomId();
 
-        if (request.usedProjectRag() || request.usedProjectMemory()) return;
+        if (request.isMemoryExtractionSuppressed() || request.usedProjectRag() || request.usedProjectMemory()) return;
         if (hasZipAttachment(request)) {
             log.info(
                     "ZIP 프로젝트 분석 요청이므로 Agent Memory 갱신을 생략합니다. roomId={}",

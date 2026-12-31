@@ -30,6 +30,25 @@ public final class ProjectRagAccess {
                 || q.matches("(?s).*프로젝트 (공용 )?파일 (업로드|삭제|관리)(해줘|방법| 화면| 버튼|\\s)*[.!?]*");
     }
 
+    // Deliberately narrow: a direct, single-clause lookup of project files.
+    // Uncertain or compound requests remain with the existing Agent flow.
+    private static final java.util.regex.Pattern SINGLE_PROJECT_LOOKUP = java.util.regex.Pattern.compile(
+            "(?iu)^(?:현재 |이 )?(?:프로젝트 (?:공용 )?파일|프로젝트에 등록된 파일)"
+                    + "(?:에서만?|만)\\s+([^.!?;\\r\\n]+?)\\s+"
+                    + "(?:찾아\\s*줘|찾아\\s*주세요|검색해\\s*줘|검색해\\s*주세요|알려\\s*줘|알려\\s*주세요|확인해\\s*줘|확인해\\s*주세요)[.!?]*$");
+
+    public static boolean singleProjectLookup(String question) {
+        if (question == null) return false;
+        var match = SINGLE_PROJECT_LOOKUP.matcher(question.strip());
+        if (!match.matches()) return false;
+        String target = match.group(1);
+        // Multiple facts in one lookup are fine; separate actions or alternate sources are not.
+        return !target.matches("(?iu).*(?:그리고|또한|추가로|별도로|동시에|그 다음|그다음|"
+                + "찾고|찾아서|검색하고|검색해서|알려주고|확인하고|확인해서|해주고|해줘|해주세요|"
+                + "말고|대신|웹|인터넷|첨부파일|첨부 파일|만들|생성|추천|계산|설명|저장|"
+                + "\\b(?:also|then|separately)\\b|[,，:/]).*");
+    }
+
     /** Explicit user scope is a restriction; LLM extraction handles less literal requests. */
     public static String scope(String requested, String question) {
         String q = question == null ? "" : question.toLowerCase(Locale.ROOT);
@@ -38,6 +57,7 @@ public final class ProjectRagAccess {
         if (q.matches("(?s).*(프로젝트 (공용 )?파일|프로젝트에 등록된 파일).{0,8}(전체|만|에서만|에서 검색).*")
                 || q.matches("(?s).*(only|just) (the )?project files.*")) return "PROJECT";
         if (!q.contains("프로젝트") && q.matches("(?s).*(지금|방금) (올린|첨부한|업로드한).{0,20}(파일|문서).{0,8}(에서|분석).*")) return "ROOM";
+        if (singleProjectLookup(question)) return "PROJECT";
         if ("ROOM".equalsIgnoreCase(requested)) return "ROOM";
         if ("PROJECT".equalsIgnoreCase(requested)) return "PROJECT";
         return "ALL";
