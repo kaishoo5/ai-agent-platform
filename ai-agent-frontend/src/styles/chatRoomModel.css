@@ -1,0 +1,59 @@
+.chat-header-model-controls {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 4px;
+}
+
+.chat-room-model {
+    min-width: 0;
+}
+
+.chat-room-model-trigger {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+    max-width: 215px;
+    padding: 4px 8px;
+    color: var(--theme-text);
+    background: var(--theme-surface);
+    border: 1px solid var(--theme-border);
+    border-radius: 7px;
+    text-align: left;
+    font-size: 11px;
+}
+
+.chat-room-model-trigger strong, .chat-room-model-trigger small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.chat-room-model-cost {
+    color: #eab46c;
+    font-size: 10px;
+}
+
+.chat-room-model-dialog .prompt-form {
+    max-width: 100%;
+}
+
+.chat-room-model-dialog p {
+    font-size: 13px;
+}
+
+@media (max-width: 640px) {
+    .chat-header-model-controls {
+        max-width: 70%;
+    }
+    .chat-header-model-controls .chat-persona-selector {
+        max-width: 48%;
+    }
+    .chat-room-model-trigger {
+        max-width: 115px;
+        font-size: 10px;
+    }
+    .chat-room-model-trigger small, .chat-room-model-cost {
+        font-size: 9px;
+    }
+}

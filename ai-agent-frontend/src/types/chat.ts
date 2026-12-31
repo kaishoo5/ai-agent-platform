@@ -1,3 +1,5 @@
+import type {ChatRoomModelSelection} from "./chatRoomModel";
+
 export type ChatMessageRole =
     | "USER"
     | "ASSISTANT";
@@ -74,6 +76,7 @@ export interface ChatRoom {
     title: string;
     titleState?: "LEGACY" | "ELIGIBLE" | "RUNNING" | "CLOSED" | "MANUAL";
     personaId?: string | null;
+    modelSelection?: ChatRoomModelSelection;
     pinned: boolean;
     createdAt: string;
     updatedAt: string;
@@ -86,6 +89,7 @@ export interface ChatRoomResponse {
     title: string;
     titleState?: "LEGACY" | "ELIGIBLE" | "RUNNING" | "CLOSED" | "MANUAL";
     personaId?: string | null;
+    modelSelection?: ChatRoomModelSelection;
     pinned: boolean;
     createdAt: string;
     updatedAt: string;

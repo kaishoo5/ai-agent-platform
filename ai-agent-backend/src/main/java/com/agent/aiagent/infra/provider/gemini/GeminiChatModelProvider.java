@@ -43,6 +43,7 @@ public class GeminiChatModelProvider implements ChatModelProvider {
                 ? geminiClient.generateContent(request.messagesForProvider(), request.tools(), resolveSelectedModel(request))
                 : geminiClient.generateBriefContent(request.messagesForProvider(), resolveSelectedModel(request), request.maxOutputTokens());
 
+        rejectSafety(request, response);
         JsonNode candidates =
                 response.path("candidates");
 
@@ -129,13 +130,30 @@ public class GeminiChatModelProvider implements ChatModelProvider {
                             request.tools(),
                             resolveSelectedModel(request)
                     )
-                    .map(this::toStreamingResponse)
+                    .map(response -> {
+                        rejectSafety(request, response);
+                        return toStreamingResponse(response);
+                    })
                     .filter(response ->
                             (response.content() != null && !response.content().isEmpty())
                                     || response.hasToolCalls()
                                     || response.done()
                     );
         });
+    }
+
+    private void rejectSafety(ChatModelRequest request, JsonNode response) {
+        if (request.selectedModelId() == null) return; // preserve existing internal completion policy
+        String block = response.path("promptFeedback").path("blockReason").asText("");
+        if (!block.isBlank() && !"BLOCK_REASON_UNSPECIFIED".equals(block)) {
+            throw new ChatModelFailure("Gemini 안전 정책으로 요청이 차단되었습니다. 질문 또는 첨부 내용을 확인해 주세요.");
+        }
+        for (JsonNode candidate : response.path("candidates")) {
+            String reason = candidate.path("finishReason").asText("");
+            if (java.util.Set.of("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION", "IMAGE_SAFETY").contains(reason)) {
+                throw new ChatModelFailure("Gemini 안전 정책으로 응답이 차단되었습니다. 질문 또는 첨부 내용을 확인해 주세요.");
+            }
+        }
     }
 
     private ChatModelResponse toStreamingResponse(
@@ -239,7 +257,7 @@ public class GeminiChatModelProvider implements ChatModelProvider {
     }
 
     private String resolveSelectedModel(ChatModelRequest request) {
-        String modelId = switch (request.modelType()) {
+        String modelId = request.selectedModelId() != null ? request.selectedModelId() : switch (request.modelType()) {
             case TEXT -> modelSettingsService.getTextModel();
             case VISION -> modelSettingsService.getVisionModel();
         };
@@ -267,7 +285,7 @@ public class GeminiChatModelProvider implements ChatModelProvider {
                 continue;
             }
 
-            if (message.getImages() != null
+            if (request.selectedModelId() == null && message.getImages() != null
                     && !message.getImages().isEmpty()) {
                 throw new UnsupportedOperationException(
                         "Gemini 이미지 입력은 아직 연결되지 않았습니다."

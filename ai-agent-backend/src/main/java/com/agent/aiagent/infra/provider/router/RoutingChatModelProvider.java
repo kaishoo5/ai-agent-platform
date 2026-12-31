@@ -32,7 +32,12 @@ public class RoutingChatModelProvider implements ChatModelProvider {
     public ChatModelResponse chatOnce(ChatModelRequest request) {
         ChatModelProvider provider = resolveProvider(request);
 
-        return provider.chatOnce(request);
+        try {
+            return provider.chatOnce(request);
+        } catch (RuntimeException error) {
+            if (request.selectedModelId() == null) throw error;
+            throw ChatModelFailure.forRequest(request.selectedModelId(), error);
+        }
     }
 
     @Override
@@ -40,7 +45,9 @@ public class RoutingChatModelProvider implements ChatModelProvider {
         return Flux.defer(() -> {
             ChatModelProvider provider = resolveProvider(request);
 
-            return provider.chat(request);
+            return Flux.defer(() -> provider.chat(request))
+                    .onErrorMap(error -> request.selectedModelId() == null
+                            ? error : ChatModelFailure.forRequest(request.selectedModelId(), error));
         });
     }
 
@@ -51,7 +58,7 @@ public class RoutingChatModelProvider implements ChatModelProvider {
             );
         }
 
-        String modelId = resolveModelId(request.modelType());
+        String modelId = request.selectedModelId() != null ? request.selectedModelId() : resolveModelId(request.modelType());
 
         ModelProviderType providerType =
                 ModelProviderType.fromModelId(modelId);

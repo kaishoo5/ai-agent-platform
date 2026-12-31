@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.chat.dto.ChatRequest;
 import com.agent.aiagent.domain.chat.model.ChatExecutionContext;
 import com.agent.aiagent.domain.tool.service.ToolCallingExecutor;
 import com.agent.aiagent.settings.service.ChatPersonaService;
+import com.agent.aiagent.provider.chat.ChatModelFailure;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
@@ -158,7 +159,8 @@ public class ChatOrchestrator {
             toolCallingExecutor.execute(
                     emitter,
                     request,
-                    executionContext.modelRequest().withPersonaInstructions(lease.instructions()),
+                    executionContext.modelRequest().withPersonaInstructions(lease.instructions())
+                            .withSelectedModelId(lease.modelId(executionContext.modelRequest().modelType())),
                     executionContext.sources(),
                     executionContext.documentFileIds(),
                     progressReporter,
@@ -166,6 +168,16 @@ public class ChatOrchestrator {
             );
         } catch (Exception exception) {
             lease.close();
+            if (exception instanceof ChatModelFailure failure) {
+                try {
+                    emitter.send(SseEmitter.event().name("model_error")
+                            .data(objectMapper.writeValueAsString(failure.getMessage())));
+                    emitter.complete();
+                } catch (Exception disconnected) {
+                    emitter.completeWithError(disconnected);
+                }
+                return;
+            }
             log.error(
                     "채팅 실행 중 오류가 발생했습니다. roomId={}",
                     roomId,

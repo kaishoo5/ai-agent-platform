@@ -1,6 +1,9 @@
 package com.agent.aiagent.settings.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRoomResponse;
+import com.agent.aiagent.domain.chat.dto.ChatRoomModelSelection;
+import com.agent.aiagent.provider.chat.ChatModelSelection;
+import com.agent.aiagent.provider.chat.ChatModelType;
 import com.agent.aiagent.domain.chat.entity.ChatRoom;
 import com.agent.aiagent.domain.chat.repository.ChatRoomRepository;
 import com.agent.aiagent.settings.dto.ChatPersonaRequest;
@@ -32,15 +35,17 @@ public class ChatPersonaService {
     private final ChatRoomRepository rooms;
     private final AppSettingRepository settings;
     private final TransactionTemplate transaction;
+    private final ModelSettingsService modelSettings;
     // The existing backend runs as one JVM. Serialize admissions and mutations
     // until the short database transaction commits, not for the lifetime of SSE.
     private final Map<String, Integer> activeRooms = new HashMap<>();
 
     public ChatPersonaService(ChatPersonaRepository personas, ChatRoomRepository rooms,
-                              AppSettingRepository settings, PlatformTransactionManager manager) {
+                              AppSettingRepository settings, PlatformTransactionManager manager, ModelSettingsService modelSettings) {
         this.personas = personas;
         this.rooms = rooms;
         this.settings = settings;
+        this.modelSettings = modelSettings;
         this.transaction = new TransactionTemplate(manager);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -151,28 +156,52 @@ public class ChatPersonaService {
         });
     }
 
-    // Resolve only from the persisted room, before queueing any model/RAG work.
+    public synchronized ChatRoomResponse assignModels(String roomId, ChatRoomModelSelection selection) {
+        if (activeRooms.containsKey(roomId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "응답 생성 중에는 해당 채팅방 모델을 변경할 수 없습니다.");
+        }
+        return tx(() -> {
+            ChatRoom room = room(roomId);
+            room.updateModels(selection);
+            return ChatRoomResponse.from(room);
+        });
+    }
+
+    // Resolve both model defaults and persona from server state before queueing work.
     public synchronized Lease begin(String roomId) {
-        String instructions = tx(() -> {
-            String id = room(roomId).getPersonaId();
-            return id == null ? null : personas.findById(id).map(ChatPersona::getInstructions).orElse(null);
+        Snapshot snapshot = tx(() -> {
+            ChatRoom room = room(roomId);
+            String id = room.getPersonaId();
+            String instructions = id == null ? null : personas.findById(id).map(ChatPersona::getInstructions).orElse(null);
+            ChatModelSelection defaults = modelSettings.chatDefaults();
+            ChatRoomModelSelection selected = room.modelSelection();
+            return new Snapshot(instructions, new ChatModelSelection(
+                    selected.resolve(ChatModelType.TEXT, defaults.textModelId()),
+                    selected.resolve(ChatModelType.VISION, defaults.visionModelId())));
         });
         activeRooms.merge(roomId, 1, Integer::sum);
-        return new Lease(roomId, instructions);
+        return new Lease(roomId, snapshot);
+    }
+
+    private record Snapshot(String instructions, ChatModelSelection models) {
     }
 
     public final class Lease implements AutoCloseable {
         private final String roomId;
-        private final String instructions;
+        private final Snapshot snapshot;
         private final AtomicBoolean closed = new AtomicBoolean();
 
-        private Lease(String roomId, String instructions) {
+        private Lease(String roomId, Snapshot snapshot) {
             this.roomId = roomId;
-            this.instructions = instructions;
+            this.snapshot = snapshot;
         }
 
         public String instructions() {
-            return instructions;
+            return snapshot.instructions();
+        }
+
+        public String modelId(ChatModelType type) {
+            return snapshot.models().modelId(type);
         }
 
         @Override

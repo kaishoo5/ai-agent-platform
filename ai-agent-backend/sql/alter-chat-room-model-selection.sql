@@ -1,0 +1,7 @@
+-- Apply before deploying with Hibernate ddl-auto=validate.
+-- NULL pairs inherit the current global Text/Vision settings.
+ALTER TABLE chat_room
+    ADD COLUMN IF NOT EXISTS TEXT_PROVIDER VARCHAR(16) NULL,
+    ADD COLUMN IF NOT EXISTS TEXT_MODEL VARCHAR(500) NULL,
+    ADD COLUMN IF NOT EXISTS VISION_PROVIDER VARCHAR(16) NULL,
+    ADD COLUMN IF NOT EXISTS VISION_MODEL VARCHAR(500) NULL;

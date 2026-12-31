@@ -1617,7 +1617,7 @@ public class ToolCallingExecutor {
             return false;
         }
 
-        String selectedModel = switch (modelRequest.modelType()) {
+        String selectedModel = modelRequest.selectedModelId() != null ? modelRequest.selectedModelId() : switch (modelRequest.modelType()) {
             case TEXT -> modelSettingsService.getTextModel();
             case VISION -> modelSettingsService.getVisionModel();
         };

@@ -14,6 +14,8 @@ interface ChatStreamRequest {
     videoStylePresetId?: string;
 }
 
+export class ChatModelStreamError extends Error {}
+
 export type AgentStepStatus =
     | "running"
     | "completed"
@@ -205,6 +207,11 @@ export async function streamChat(
                     );
 
                     continue;
+                }
+
+                if (eventName === "model_error" && data) {
+                    const message: unknown = JSON.parse(data);
+                    throw new ChatModelStreamError(typeof message === "string" ? message : "모델 응답 처리 중 오류가 발생했습니다.");
                 }
 
                 if (

@@ -12,6 +12,8 @@ import {
     updateChatRoomTitle,
 } from "../api/chatApi";
 import {assignChatPersona} from "../api/chatPersonaApi";
+import {updateChatRoomModels} from "../api/chatRoomModelApi";
+import type {ChatRoomModelSelection} from "../types/chatRoomModel";
 import type {ChatFile, ChatMessage, ChatRoom, ChatSearchHit, ChatSource, VideoSummaryResult,} from "../types/chat";
 
 const ACTIVE_ROOM_STORAGE_KEY =
@@ -32,6 +34,8 @@ export interface ExecutionStep {
 const titleRefreshes = new Set<string>();
 let personaRevision = 0;
 const personaRevisions = new Map<string, number>();
+let modelRevision = 0;
+const modelRevisions = new Map<string, number>();
 const titlePending = (room: ChatRoom | undefined) =>
     room?.titleState === "ELIGIBLE" || room?.titleState === "RUNNING";
 
@@ -60,6 +64,8 @@ interface ChatStore {
 
     isGenerating: boolean;
     personaUpdatingRoomId: string | null;
+    modelUpdatingRoomId: string | null;
+    updateRoomModels: (roomId: string, selection: ChatRoomModelSelection) => Promise<void>;
     updateRoomPersona: (roomId: string, personaId: string | null) => Promise<void>;
 
     generatingRoomId: string | null;
@@ -237,6 +243,7 @@ export const useChatStore = create<ChatStore>((
 
     isGenerating: false,
     personaUpdatingRoomId: null,
+    modelUpdatingRoomId: null,
 
     generatingRoomId: null,
 
@@ -452,6 +459,7 @@ export const useChatStore = create<ChatStore>((
 
     refreshRooms: async () => {
         const revision = personaRevision;
+        const modelsRevision = modelRevision;
         try {
             const roomResponses = await getChatRooms();
 
@@ -469,6 +477,8 @@ export const useChatStore = create<ChatStore>((
                             : {}),
                         ...(existingRoom && (personaRevisions.get(existingRoom.id) ?? 0) > revision
                             ? {personaId: existingRoom.personaId} : {}),
+                        ...(existingRoom && (modelRevisions.get(existingRoom.id) ?? 0) > modelsRevision
+                            ? {modelSelection: existingRoom.modelSelection} : {}),
                         messages: existingRoom?.messages ?? [],
                         files: existingRoom?.files ?? [],
                     };
@@ -844,6 +854,25 @@ export const useChatStore = create<ChatStore>((
                 };
             }),
         }));
+    },
+
+    updateRoomModels: async (roomId, selection) => {
+        const state = get();
+        if (state.modelUpdatingRoomId || (state.isGenerating && state.generatingRoomId === roomId)) {
+            throw new Error("현재 모델을 변경할 수 없습니다.");
+        }
+        set({modelUpdatingRoomId: roomId});
+        try {
+            const response = await updateChatRoomModels(roomId, selection);
+            modelRevisions.set(roomId, ++modelRevision);
+            set(current => ({
+                rooms: current.rooms.map(room => room.id === roomId
+                    ? {...room, modelSelection: response.modelSelection}
+                    : room),
+            }));
+        } finally {
+            set({modelUpdatingRoomId: null});
+        }
     },
 
     updateRoomPersona: async (roomId, personaId) => {

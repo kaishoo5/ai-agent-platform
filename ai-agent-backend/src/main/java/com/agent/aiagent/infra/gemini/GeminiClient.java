@@ -2,6 +2,8 @@ package com.agent.aiagent.infra.gemini;
 
 import com.agent.aiagent.infra.provider.gemini.GeminiToolMapper;
 import com.agent.aiagent.provider.chat.ChatModelMessage;
+import com.agent.aiagent.provider.chat.ChatModelFailure;
+import com.agent.aiagent.provider.chat.ModelProviderType;
 import com.agent.aiagent.provider.chat.ChatModelTool;
 import com.agent.aiagent.provider.chat.ChatModelToolCall;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +63,10 @@ public class GeminiClient {
         this.geminiToolMapper = geminiToolMapper;
         this.apiKey = apiKey;
         this.model = model;
+    }
+
+    public boolean isConfigured() {
+        return apiKey != null && !apiKey.isBlank();
     }
 
     public JsonNode generateContent(String prompt) {
@@ -192,9 +199,7 @@ public class GeminiClient {
             Map<String, Object> requestBody = createRequestBody(messages, tools);
 
             if (apiKey == null || apiKey.isBlank()) {
-                return Flux.error(new IllegalStateException(
-                        "GEMINI_API_KEY 환경변수가 설정되지 않았습니다."
-                ));
+                return Flux.error(new ChatModelFailure("Gemini API Key가 설정되지 않았습니다."));
             }
 
             log.info("Gemini 스트리밍 API 호출 시작. model={}, toolsEnabled={}",
@@ -209,13 +214,8 @@ public class GeminiClient {
                     .retrieve()
                     .onStatus(
                             status -> status.isError(),
-                            response -> response.bodyToMono(String.class)
-                                    .defaultIfEmpty("")
-                                    .flatMap(body -> Mono.error(new IllegalStateException(
-                                            "Gemini 스트리밍 API 오류. HTTP "
-                                                    + response.statusCode().value()
-                                                    + ", body=" + body
-                                    )))
+                            response -> response.releaseBody().thenReturn(
+                                    ChatModelFailure.http(ModelProviderType.GEMINI, response.statusCode().value()))
                     )
                     .bodyToFlux(new ParameterizedTypeReference<ServerSentEvent<String>>() {})
                     .mapNotNull(event -> {
@@ -227,7 +227,7 @@ public class GeminiClient {
                     })
                     .timeout(REQUEST_TIMEOUT)
                     .doOnComplete(() -> log.info("Gemini 스트리밍 API 완료. model={}", selectedModel))
-                    .doOnError(error -> log.error("Gemini 스트리밍 API 오류. model={}", model, error));
+                    .doOnError(error -> log.warn("Gemini 스트리밍 API 오류. model={}, type={}", selectedModel, error.getClass().getSimpleName()));
         });
     }
 
@@ -400,9 +400,12 @@ public class GeminiClient {
 
         if (message.getImages() != null
                 && !message.getImages().isEmpty()) {
-            throw new UnsupportedOperationException(
-                    "Gemini 이미지 입력은 아직 지원하지 않습니다."
-            );
+            if (!"user".equals(geminiRole)) {
+                throw new ChatModelFailure("이미지는 사용자 메시지에만 첨부할 수 있습니다.");
+            }
+            for (String image : message.getImages()) {
+                parts.add(Map.of("inlineData", Map.of("mimeType", imageMimeType(image), "data", image)));
+            }
         }
 
         if (parts.isEmpty()) {
@@ -415,6 +418,23 @@ public class GeminiClient {
                 "role", geminiRole,
                 "parts", parts
         );
+    }
+
+    private String imageMimeType(String image) {
+        // ChatImageEncoder returns raw base64 from the stored file. Inspect only
+        // the header, not a guessed file extension or the full image payload.
+        try {
+            if (image == null || image.length() < 16) throw new IllegalArgumentException();
+            byte[] head = Base64.getDecoder().decode(image.substring(0, 16));
+            if ((head[0] & 255) == 0xFF && (head[1] & 255) == 0xD8 && (head[2] & 255) == 0xFF) return "image/jpeg";
+            if ((head[0] & 255) == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G'
+                    && head[4] == 13 && head[5] == 10 && head[6] == 26 && head[7] == 10) return "image/png";
+            if (head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
+                    && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P') return "image/webp";
+        } catch (IllegalArgumentException ignored) {
+            // No conversion, guessing, or fallback to another provider.
+        }
+        throw new ChatModelFailure("Gemini 이미지 요청에서는 PNG, JPEG 또는 WebP 파일을 사용해 주세요.");
     }
 
     private Map<String, Object> createToolResponse(
@@ -473,7 +493,7 @@ public class GeminiClient {
             String selectedModel
     ) {
         if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException("GEMINI_API_KEY 환경변수가 설정되지 않았습니다.");
+            throw new ChatModelFailure("Gemini API Key가 설정되지 않았습니다.");
         }
 
         int maxAttempts = retryOnRateLimit ? MAX_RATE_LIMIT_RETRIES + 1 : 1;
@@ -529,8 +549,7 @@ public class GeminiClient {
                                             return Mono.error(new GeminiRateLimitException(
                                                     body, parseRetryDelaySeconds(body)));
                                         }
-                                        return Mono.error(new IllegalStateException(
-                                                "Gemini API 오류. HTTP " + status + ", body=" + body));
+                                        return Mono.error(ChatModelFailure.http(ModelProviderType.GEMINI, status));
                                     })
                     )
                     .bodyToMono(String.class)
@@ -550,8 +569,8 @@ public class GeminiClient {
                     usage.path("totalTokenCount").asInt(0));
             return result;
         } catch (WebClientRequestException e) {
-            log.error("Gemini 연결 실패. message={}", e.getMessage());
-            throw new IllegalStateException("Gemini API 서버에 연결하지 못했습니다.", e);
+            log.warn("Gemini 연결 실패. type={}", e.getClass().getSimpleName());
+            throw new ChatModelFailure("Gemini API 서버에 연결하지 못했습니다.");
         } catch (Exception e) {
             if (e instanceof IllegalStateException) {
                 throw e;
@@ -579,11 +598,11 @@ public class GeminiClient {
         return model;
     }
 
-    private static final class GeminiRateLimitException extends IllegalStateException {
+    private static final class GeminiRateLimitException extends ChatModelFailure {
         private final long retryDelaySeconds;
 
         private GeminiRateLimitException(String responseBody, long retryDelaySeconds) {
-            super("Gemini API 오류. HTTP 429, body=" + responseBody);
+            super("Gemini API 요청 제한 또는 사용량 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.");
             this.retryDelaySeconds = retryDelaySeconds;
         }
 

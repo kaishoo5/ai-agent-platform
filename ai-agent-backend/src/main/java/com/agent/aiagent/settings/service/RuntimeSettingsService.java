@@ -7,7 +7,6 @@ import com.agent.aiagent.settings.dto.ModelSettingsUpdateRequest;
 import com.agent.aiagent.settings.dto.RuntimeSettingsResponse;
 import com.agent.aiagent.settings.dto.VideoSettingsUpdateRequest;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import tools.jackson.databind.JsonNode;
@@ -23,18 +22,15 @@ public class RuntimeSettingsService {
     private final WebClient ollamaWebClient;
     private final ModelSettingsService modelSettingsService;
     private final VideoSettingsService videoSettingsService;
-    private final String geminiModel;
 
     public RuntimeSettingsService(
             WebClient ollamaWebClient,
             ModelSettingsService modelSettingsService,
-            VideoSettingsService videoSettingsService,
-            @Value("${gemini.api.model}") String geminiModel
+            VideoSettingsService videoSettingsService
     ) {
         this.ollamaWebClient = ollamaWebClient;
         this.modelSettingsService = modelSettingsService;
         this.videoSettingsService = videoSettingsService;
-        this.geminiModel = geminiModel;
     }
 
     public RuntimeSettingsResponse getRuntimeSettings() {
@@ -78,13 +74,7 @@ public class RuntimeSettingsService {
         String ollamaStatus =
                 installedModels == null ? "DOWN" : "UP";
 
-        List<String> geminiModels = List.of(
-                "gemini:" + geminiModel,
-                "gemini:gemini-3.8-flash",
-                "gemini:gemini-4-hydrogen",
-                "gemini:gemini-4-argon",
-                "gemini:gemini-4-carbon"
-        );
+        List<String> geminiModels = modelSettingsService.geminiModelIds();
 
         return new RuntimeSettingsResponse(
                 "UP",
@@ -106,7 +96,7 @@ public class RuntimeSettingsService {
         );
     }
 
-    private List<String> getInstalledModels() {
+    public List<String> getInstalledModels() {
 
         try {
 
@@ -144,12 +134,33 @@ public class RuntimeSettingsService {
         } catch (Exception e) {
 
             log.warn(
-                    "Ollama 상태 확인에 실패했습니다. endpoint={}, message={}",
-                    OllamaConfig.OLLAMA_BASE_URL,
-                    e.getMessage()
+                    "Ollama 상태 확인에 실패했습니다. type={}",
+                    e.getClass().getSimpleName()
             );
 
             return null;
+        }
+    }
+    public enum VisionSupport { SUPPORTED, UNSUPPORTED, UNKNOWN }
+
+    public VisionSupport getOllamaVisionSupport(String modelName) {
+        try {
+            JsonNode response = ollamaWebClient.post()
+                    .uri("/api/show")
+                    .bodyValue(java.util.Map.of("model", modelName))
+                    .retrieve()
+                    .bodyToMono(JsonNode.class)
+                    .block(Duration.ofSeconds(3));
+            JsonNode capabilities = response == null ? null : response.path("capabilities");
+            if (capabilities == null || !capabilities.isArray() || capabilities.isEmpty()) {
+                return VisionSupport.UNKNOWN;
+            }
+            for (JsonNode capability : capabilities) {
+                if ("vision".equals(capability.asText())) return VisionSupport.SUPPORTED;
+            }
+            return VisionSupport.UNSUPPORTED;
+        } catch (Exception e) {
+            return VisionSupport.UNKNOWN;
         }
     }
 }

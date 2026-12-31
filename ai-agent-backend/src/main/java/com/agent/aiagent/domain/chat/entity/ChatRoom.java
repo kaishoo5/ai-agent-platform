@@ -1,6 +1,10 @@
 package com.agent.aiagent.domain.chat.entity;
 
+import com.agent.aiagent.domain.chat.dto.ChatRoomModelSelection;
+import com.agent.aiagent.provider.chat.ModelProviderType;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -30,6 +34,22 @@ public class ChatRoom {
 
     @Column(name = "PERSONA_ID", length = 36)
     private String personaId;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "TEXT_PROVIDER", length = 16)
+    private ModelProviderType textProvider;
+
+    @Column(name = "TEXT_MODEL", length = 500)
+    private String textModel;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "VISION_PROVIDER", length = 16)
+    private ModelProviderType visionProvider;
+
+    @Column(name = "VISION_MODEL", length = 500)
+    private String visionModel;
 
     @Column(name = "SUMMARY", columnDefinition = "LONGTEXT")
     private String summary;
@@ -85,6 +105,17 @@ public class ChatRoom {
 
     public void updatePersona(String personaId) {
         this.personaId = personaId;
+    }
+
+    public ChatRoomModelSelection modelSelection() {
+        return new ChatRoomModelSelection(textProvider, textModel, visionProvider, visionModel);
+    }
+
+    public void updateModels(ChatRoomModelSelection selection) {
+        this.textProvider = selection.textProvider();
+        this.textModel = selection.textModel();
+        this.visionProvider = selection.visionProvider();
+        this.visionModel = selection.visionModel();
     }
 
     public void touch() {

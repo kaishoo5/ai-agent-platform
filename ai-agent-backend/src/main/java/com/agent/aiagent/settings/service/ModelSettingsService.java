@@ -1,6 +1,9 @@
 package com.agent.aiagent.settings.service;
 
 import com.agent.aiagent.provider.chat.ModelProviderType;
+import com.agent.aiagent.provider.chat.ChatModelSelection;
+import java.util.HashMap;
+import java.util.Map;
 import com.agent.aiagent.settings.dto.ModelSettingsUpdateRequest;
 import com.agent.aiagent.settings.entity.AppSetting;
 import com.agent.aiagent.settings.repository.AppSettingRepository;
@@ -41,6 +44,23 @@ public class ModelSettingsService {
 
     public String getVisionModel() {
         return getValue(VISION_MODEL_KEY, DEFAULT_VISION_MODEL);
+    }
+
+    public ChatModelSelection chatDefaults() {
+        Map<String, String> values = new HashMap<>();
+        for (AppSetting setting : appSettingRepository.findAllById(List.of(TEXT_MODEL_KEY, VISION_MODEL_KEY))) {
+            if (setting.getValue() != null && !setting.getValue().isBlank()) {
+                values.put(setting.getKey(), setting.getValue());
+            }
+        }
+        return new ChatModelSelection(values.getOrDefault(TEXT_MODEL_KEY, DEFAULT_TEXT_MODEL),
+                values.getOrDefault(VISION_MODEL_KEY, DEFAULT_VISION_MODEL));
+    }
+
+    public List<String> geminiModelIds() {
+        return List.of("gemini:" + geminiModel, "gemini:gemini-3.8-flash",
+                "gemini:gemini-4-hydrogen", "gemini:gemini-4-argon", "gemini:gemini-4-carbon")
+                .stream().distinct().toList();
     }
 
     public String getEmbeddingModel() {
@@ -98,11 +118,7 @@ public class ModelSettingsService {
                 );
             }
 
-            if (!geminiModel.equals(modelName)
-                    && !"gemini-3.8-flash".equals(modelName)
-                    && !"gemini-4-hydrogen".equals(modelName)
-                    && !"gemini-4-argon".equals(modelName)
-                    && !"gemini-4-carbon`".equals(modelName)) {
+            if (!geminiModelIds().contains("gemini:" + modelName)) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
                         "지원하지 않는 Gemini 모델입니다: " + modelName
