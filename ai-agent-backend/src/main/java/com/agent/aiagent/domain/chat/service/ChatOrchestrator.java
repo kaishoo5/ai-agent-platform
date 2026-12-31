@@ -87,6 +87,7 @@ public class ChatOrchestrator {
     public SseEmitter stream(
             ChatRequest request
     ) {
+        long requestStarted = System.nanoTime();
         ChatPersonaService.Lease lease = chatPersonaService.begin(request.getRoomId());
         request.setProjectRagSnapshot(lease.projectId(), lease.projectRagEnabled(), lease.projectRagConsent());
         request.setProjectMemorySnapshot(lease.projectMemory());
@@ -103,7 +104,7 @@ public class ChatOrchestrator {
 
         Runnable cleanup = () -> {
             heartbeat.stop();
-            if (request.getToolRoutingPolicy() != null) request.getToolRoutingPolicy().logCompletion(request);
+            if (request.getToolRoutingPolicy() != null) request.getToolRoutingPolicy().logCompletion(request, requestStarted);
             lease.close();
         };
         emitter.onCompletion(cleanup);

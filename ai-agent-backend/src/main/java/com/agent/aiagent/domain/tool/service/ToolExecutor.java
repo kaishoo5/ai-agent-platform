@@ -109,7 +109,7 @@ public class ToolExecutor {
         }
         long started = System.nanoTime();
         try {
-            if (routing != null) routing.toolCalled();
+            if (routing != null) routing.toolCalled(toolName, arguments);
             log.debug("Tool 실행 시작. toolName={}", toolName);
 
             ToolResult result =

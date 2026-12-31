@@ -52,8 +52,8 @@ public final class ContextToolPolicy {
     private final String question;
     private final AtomicInteger modelCalls = new AtomicInteger();
     private final AtomicInteger toolCalls = new AtomicInteger();
+    private final AtomicBoolean projectSearchAttempted = new AtomicBoolean();
     private final AtomicBoolean logged = new AtomicBoolean();
-    private final long started = System.nanoTime();
     private volatile Set<String> allowed = Set.of();
     private volatile boolean projectSearchBlocked;
     private volatile boolean roomSearchBlocked;
@@ -223,7 +223,13 @@ public final class ContextToolPolicy {
     public boolean allowsExecution(String name) { return allowed.contains(name); }
     public Set<String> allowed() { return allowed; }
     public void modelCalled() { modelCalls.incrementAndGet(); }
-    public void toolCalled() { toolCalls.incrementAndGet(); }
+    public void toolCalled(String name, Map<String, Object> arguments) {
+        toolCalls.incrementAndGet();
+        if ("attachment_search".equals(name) && projectFile
+                && !"ROOM".equals(resolveSearchScope(Objects.toString(arguments.get("scope"), "ALL")))) {
+            projectSearchAttempted.set(true);
+        }
+    }
 
     public String classification() {
         List<String> labels = new ArrayList<>();
@@ -240,11 +246,11 @@ public final class ContextToolPolicy {
         return labels.isEmpty() ? "CHAT" : String.join("+", labels);
     }
 
-    public void logCompletion(ChatRequest request) {
+    public void logCompletion(ChatRequest request, long requestStarted) {
         if (!logged.compareAndSet(false, true)) return;
-        log.info("Context routing completed. roomId={}, projectId={}, intent={}, allowedTools={}, projectMemorySelected={}, projectFileRequested={}, projectFileUsed={}, webAllowed={}, localAllowed={}, modelCalls={}, toolCalls={}, durationMs={}",
+        log.info("Context routing completed. roomId={}, projectId={}, intent={}, allowedTools={}, projectMemorySelected={}, projectFileRequested={}, projectSearchAttempted={}, projectFileUsed={}, webAllowed={}, localAllowed={}, modelCalls={}, toolCalls={}, durationMs={}",
                 request.getRoomId(), request.getRagProjectId(), classification(), allowed,
-                request.getSelectedProjectMemories().size(), projectFile, request.usedProjectRag(), webAllowed(), localRead,
-                modelCalls.get(), toolCalls.get(), (System.nanoTime() - started) / 1_000_000);
+                request.getSelectedProjectMemories().size(), projectFile, projectSearchAttempted.get(), request.usedProjectRag(), webAllowed(), localRead,
+                modelCalls.get(), toolCalls.get(), (System.nanoTime() - requestStarted) / 1_000_000);
     }
 }
