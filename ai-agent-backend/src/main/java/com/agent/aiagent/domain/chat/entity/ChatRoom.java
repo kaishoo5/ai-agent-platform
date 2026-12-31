@@ -15,7 +15,7 @@ import java.util.UUID;
 @Getter
 @Entity
 @org.hibernate.annotations.DynamicUpdate
-@Table(name = "chat_room")
+@Table(name = "chat_room", indexes = @Index(name = "idx_chat_room_project", columnList = "PROJECT_ID"))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatRoom {
 
@@ -31,6 +31,14 @@ public class ChatRoom {
 
     @Column(name = "PINNED", nullable = false)
     private boolean pinned;
+
+    @Column(name = "PROJECT_ID", length = 36)
+    private String projectId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "PROJECT_ID", insertable = false, updatable = false,
+            foreignKey = @ForeignKey(name = "fk_chat_room_project"))
+    private ChatProject project;
 
     @Column(name = "PERSONA_ID", length = 36)
     private String personaId;
@@ -101,6 +109,10 @@ public class ChatRoom {
             boolean pinned
     ) {
         this.pinned = pinned;
+    }
+
+    public void updateProject(String projectId) {
+        this.projectId = projectId;
     }
 
     public void updatePersona(String personaId) {

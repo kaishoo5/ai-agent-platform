@@ -16,7 +16,9 @@ public record ChatSearchResponse(
             String messageId,
             String messageRole,
             String preview,
-            LocalDateTime lastConversationAt
+            LocalDateTime lastConversationAt,
+            String projectId,
+            String projectName
     ) {
     }
 }

@@ -16,6 +16,24 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, String> {
 
     List<ChatRoom> findAllByOrderByUpdatedAtDesc();
 
+    @Query(value = "select ID from chat_project where ID = :id for update", nativeQuery = true)
+    Optional<String> lockProjectId(@Param("id") String id);
+
+    @Query("select r.projectId, count(r), max(r.updatedAt) from ChatRoom r where r.projectId is not null group by r.projectId")
+    List<Object[]> projectActivity();
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from ChatRoom r where r.projectId = :id")
+    List<ChatRoom> lockProjectRooms(@Param("id") String id);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update ChatRoom r set r.projectId = null where r.projectId = :id")
+    int clearProject(@Param("id") String id);
+
+    @Modifying
+    @Query("update ChatRoom r set r.projectId = :project where r.id = :room")
+    int moveProject(@Param("room") String room, @Param("project") String project);
+
     long countByPersonaId(String personaId);
 
     @Query("select r.personaId, count(r) from ChatRoom r where r.personaId is not null group by r.personaId")

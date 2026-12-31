@@ -1,0 +1,132 @@
+.chat-project-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.chat-project-row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 3px;
+}
+.chat-project-row button, .chat-project-list > button {
+    color: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    padding: 6px;
+    border-radius: 5px;
+}
+.chat-project-row button:hover, .chat-project-list > button:hover {
+    background: var(--theme-surface-hover);
+}
+.chat-project-row button:disabled {
+    opacity: .45;
+    cursor: default;
+}
+.chat-project-toggle {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 5px;
+    text-align: left;
+}
+.chat-project-name {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.chat-project-count {
+    font-size: 11px;
+    opacity: .7;
+}
+.chat-project-rooms {
+    padding-left: 10px;
+    border-left: 1px solid rgba(128,128,128,.25);
+    margin-left: 9px;
+}
+.chat-project-empty {
+    color: inherit;
+    opacity: .65;
+    padding: 5px 10px;
+    font-size: 12px;
+}
+.chat-project-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding-left: 10px;
+}
+.chat-project-actions button {
+    border: 1px solid rgba(128,128,128,.3);
+    background: transparent;
+    color: inherit;
+    border-radius: 5px;
+    cursor: pointer;
+    padding: 5px;
+    font-size: 12px;
+}
+.chat-project-dialog {
+    width: min(440px, calc(100vw - 24px));
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+    background: var(--theme-surface);
+    color: var(--theme-text);
+    border: 1px solid rgba(128,128,128,.4);
+    border-radius: 12px;
+    padding: 20px;
+    margin: auto;
+}
+.chat-project-dialog::backdrop {
+    background: rgba(0,0,0,.55);
+}
+.chat-project-dialog header, .chat-project-dialog footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.chat-project-dialog h2 {
+    margin: 0 0 10px;
+    font-size: 18px;
+}
+.chat-project-dialog form, .chat-project-dialog label:not(.project-checkbox), .project-targets {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+.chat-project-dialog form {
+    gap: 12px;
+}
+.chat-project-dialog input:not([type=checkbox]), .chat-project-dialog textarea, .chat-search-project-filter select {
+    min-width: 0;
+    background: transparent;
+    color: inherit;
+    border: 1px solid rgba(128,128,128,.5);
+    border-radius: 6px;
+    padding: 8px;
+}
+.chat-project-dialog button {
+    border: 1px solid rgba(128,128,128,.4);
+    background: transparent;
+    color: inherit;
+    border-radius: 6px;
+    padding: 7px 10px;
+    cursor: pointer;
+}
+.chat-project-dialog button:disabled {opacity: .45; cursor: default;}
+.chat-project-dialog footer {justify-content: flex-end; margin-top: 12px;}
+.chat-project-dialog .project-primary {background: #2563eb; color: white;}
+.chat-project-dialog .project-danger {background: #b91c1c; color: white;}
+.project-choices {display: flex; flex-wrap: wrap; gap: 6px;}
+.project-choices button {width: 33px; height: 33px; padding: 3px;}
+.project-choices button[aria-pressed=true] {outline: 2px solid #38bdf8; outline-offset: 2px;}
+.project-targets {max-height: 45vh; overflow-y: auto; margin-top: 8px;}
+.project-targets button {text-align: left; overflow-wrap: anywhere;}
+.project-error {color: #ef4444;}
+.chat-search-project-filter {display: flex; align-items: center; gap: 8px; padding: 8px 0;}
+.chat-search-project-filter select {flex: 1; max-width: 80%;}
+.chat-search-project-name {opacity: .75;}

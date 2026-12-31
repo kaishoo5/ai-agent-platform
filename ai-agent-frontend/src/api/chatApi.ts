@@ -134,9 +134,10 @@ export async function searchChatRooms(
     query: string,
     page: number,
     signal: AbortSignal,
+    projectId?: string,
 ): Promise<ChatSearchPage> {
     const response = await chatApi.get<ChatSearchPage>("/rooms/search", {
-        params: {query, page, size: 20},
+        params: {query, page, size: 20, ...(projectId ? {projectId} : {})},
         signal,
         timeout: 15000,
     });

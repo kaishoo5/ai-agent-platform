@@ -19,8 +19,9 @@ public class ChatSearchController {
     public ChatSearchResponse search(
             @RequestParam(defaultValue = "") String query,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String projectId
     ) {
-        return searchService.search(query, page, size);
+        return searchService.search(query, page, size, projectId);
     }
 }

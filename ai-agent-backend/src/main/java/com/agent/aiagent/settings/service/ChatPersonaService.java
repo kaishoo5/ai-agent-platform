@@ -138,8 +138,16 @@ public class ChatPersonaService {
     }
 
     public synchronized ChatRoomResponse createRoom(String title) {
+        return createRoom(title, null);
+    }
+
+    public synchronized ChatRoomResponse createRoom(String title, String projectId) {
         return tx(() -> {
+            if (projectId != null && rooms.lockProjectId(projectId).isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "프로젝트를 찾을 수 없습니다.");
+            }
             ChatRoom room = new ChatRoom(title);
+            room.updateProject(projectId);
             String id = defaultId();
             if (!id.isEmpty() && personas.existsById(id)) room.updatePersona(id);
             return ChatRoomResponse.from(rooms.save(room));
@@ -165,6 +173,17 @@ public class ChatPersonaService {
             room.updateModels(selection);
             return ChatRoomResponse.from(room);
         });
+    }
+
+    // Share the SSE admission monitor with project mutations until their DB commit.
+    public synchronized <T> T projectMutation(Supplier<T> mutation) {
+        return mutation.get();
+    }
+
+    public synchronized void requireInactiveRooms(List<String> ids) {
+        if (ids.stream().anyMatch(activeRooms::containsKey)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "응답 생성 중인 채팅방은 이동하거나 소속 프로젝트를 삭제할 수 없습니다.");
+        }
     }
 
     // Resolve both model defaults and persona from server state before queueing work.

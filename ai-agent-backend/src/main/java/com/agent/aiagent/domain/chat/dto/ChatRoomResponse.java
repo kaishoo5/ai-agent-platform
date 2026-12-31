@@ -12,7 +12,8 @@ public record ChatRoomResponse(
         LocalDateTime updatedAt,
         String titleState,
         String personaId,
-        ChatRoomModelSelection modelSelection
+        ChatRoomModelSelection modelSelection,
+        String projectId
 ) {
 
     public static ChatRoomResponse from(ChatRoom chatRoom) {
@@ -24,7 +25,8 @@ public record ChatRoomResponse(
                 chatRoom.getUpdatedAt(),
                 chatRoom.getTitleState(),
                 chatRoom.getPersonaId(),
-                chatRoom.modelSelection()
+                chatRoom.modelSelection(),
+                chatRoom.getProjectId()
         );
     }
 }

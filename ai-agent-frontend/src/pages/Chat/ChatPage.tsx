@@ -24,9 +24,12 @@ function ChatPage() {
         (state) => state.isGenerating,
     );
 
+    const projects = useChatStore(state => state.projects);
     const activeRoom = rooms.find(
         (room) => room.id === activeRoomId,
     );
+
+    const project = projects.find(p => p.id === activeRoom?.projectId);
 
     useEffect(() => {
         void loadRooms();
@@ -42,8 +45,8 @@ function ChatPage() {
                         {activeRoom?.title || "New conversation"}
                     </strong>
 
-                    <span>
-                        AI Agent Workspace
+                    <span title={project?.name}>
+                        {project ? `${project.icon} ${project.name}` : "AI Agent Workspace"}
                     </span>
                 </div>
 
