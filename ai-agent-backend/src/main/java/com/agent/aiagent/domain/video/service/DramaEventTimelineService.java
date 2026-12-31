@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.domain.file.entity.ChatFileChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
 import com.agent.aiagent.provider.chat.ChatModelMessage;
@@ -89,7 +91,7 @@ public class DramaEventTimelineService {
                     List.of(new ChatModelMessage("system", "드라마 분석 자료에서 확인 가능한 사건만 추출하는 JSON 분석기입니다."),
                             new ChatModelMessage("user", prompt)),
                     List.of()
-            )).content();
+            ).withUsageType(UsageType.VIDEO_ANALYSIS)).content();
             List<Event> events = parseEvents(raw, start, end);
             windows.add(new WindowResult(start, end, usedChunks, omittedChunks, events, events.isEmpty() ? raw : ""));
             log.info("드라마 사건 타임라인 구간 완료. fileId={}, start={}, end={}, chunks={}, omitted={}, events={}",

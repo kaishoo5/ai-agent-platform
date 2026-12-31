@@ -1,6 +1,8 @@
 package com.agent.aiagent.domain.chat.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
+import com.agent.aiagent.domain.usage.UsageContext;
+import com.agent.aiagent.domain.usage.UsageType;
 import com.agent.aiagent.domain.chat.repository.ChatRoomRepository;
 import com.agent.aiagent.provider.chat.*;
 import com.agent.aiagent.settings.service.ChatTitleSettingsService;
@@ -59,13 +61,13 @@ public class ChatAutoTitleService {
 
         ReplySnapshot snapshot = new ReplySnapshot(roomId, limit(question, 800), limit(answer, 1600));
         try {
-            executor.execute(() -> {
+            executor.execute(UsageContext.current().forRoom(roomId).withType(UsageType.AUTO_TITLE).wrap(() -> {
                 try {
                     generate(snapshot);
                 } finally {
                     scheduledRooms.remove(roomId);
                 }
-            });
+            }));
         } catch (RuntimeException exception) {
             scheduledRooms.remove(roomId);
             log.warn("채팅방 제목 작업을 시작하지 못했습니다. roomId={}", roomId);

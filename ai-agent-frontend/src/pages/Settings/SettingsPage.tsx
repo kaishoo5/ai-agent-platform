@@ -561,6 +561,7 @@ function SettingsPage() {
                 <Link to="/settings/rag-search">RAG 검색 테스트 →</Link>
                 <Link to="/settings/prompt-templates">프롬프트 템플릿 →</Link>
                 <Link to="/settings/chat-personas">AI 역할 관리 →</Link>
+                <Link to="/settings/ai-usage">AI 사용량 →</Link>
             </nav>
 
             {errorMessage && !settings && (

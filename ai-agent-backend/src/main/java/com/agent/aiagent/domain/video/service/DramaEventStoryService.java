@@ -1,6 +1,8 @@
 
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.provider.chat.ChatModelMessage;
 import com.agent.aiagent.provider.chat.ChatModelProvider;
 import com.agent.aiagent.provider.chat.ChatModelRequest;
@@ -407,7 +409,7 @@ public class DramaEventStoryService {
                                 new ChatModelMessage("user", prompt)
                         ),
                         List.of()
-                )
+                ).withUsageType(UsageType.VIDEO_ANALYSIS)
         );
 
         if (response == null

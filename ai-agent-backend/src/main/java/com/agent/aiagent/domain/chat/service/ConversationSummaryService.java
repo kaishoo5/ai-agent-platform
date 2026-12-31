@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.chat.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.domain.chat.entity.ChatMessage;
 import com.agent.aiagent.domain.chat.entity.ChatRoom;
 import com.agent.aiagent.domain.chat.repository.ChatMessageRepository;
@@ -285,7 +287,7 @@ public class ConversationSummaryService {
                                 )
                         ),
                         List.of()
-                )
+                ).withUsageType(UsageType.MEMORY)
         ).content();
     }
 

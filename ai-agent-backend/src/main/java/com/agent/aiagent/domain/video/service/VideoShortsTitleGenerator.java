@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
 import com.agent.aiagent.provider.chat.*;
 import lombok.extern.slf4j.Slf4j;
@@ -76,7 +78,7 @@ public class VideoShortsTitleGenerator {
                                     new ChatModelMessage("user", prompt, null)
                             ),
                             List.of()
-                    )
+                    ).withUsageType(UsageType.VIDEO_ANALYSIS)
             );
 
             if (response != null && StringUtils.hasText(response.content())) {

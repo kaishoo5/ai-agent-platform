@@ -1,6 +1,7 @@
 package com.agent.aiagent.domain.chat.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
+import com.agent.aiagent.domain.usage.UsageType;
 import com.agent.aiagent.domain.chat.model.ChatAttachmentContext;
 import com.agent.aiagent.domain.chat.model.ChatExecutionContext;
 import com.agent.aiagent.domain.chat.model.ChatMessageContext;
@@ -604,7 +605,7 @@ public class ChatModelRequestFactory {
                         modelType,
                         messages,
                         tools
-                );
+                ).withUsageType(modelType == ChatModelType.VISION ? UsageType.VISION : UsageType.CHAT);
 
         return new ChatExecutionContext(
                 modelRequest,

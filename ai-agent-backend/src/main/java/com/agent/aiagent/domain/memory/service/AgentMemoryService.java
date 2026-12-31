@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.memory.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.domain.memory.entity.AgentMemory;
 import com.agent.aiagent.domain.memory.repository.AgentMemoryRepository;
 import com.agent.aiagent.provider.chat.ChatModelMessage;
@@ -350,7 +352,7 @@ public class AgentMemoryService {
                                 )
                         ),
                         List.of()
-                )
+                ).withUsageType(UsageType.MEMORY)
         ).content();
     }
 

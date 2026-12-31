@@ -1,5 +1,8 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+import com.agent.aiagent.domain.usage.UsageContext;
+
 import com.agent.aiagent.domain.file.service.FileAnalysisCancellationManager;
 import com.agent.aiagent.domain.file.service.FileAnalysisCancelledException;
 import com.agent.aiagent.domain.video.model.VideoFrame;
@@ -77,7 +80,7 @@ public class VideoFrameAnalyzer {
 
                 CompletableFuture<IndexedFrameAnalysis> future =
                         CompletableFuture.supplyAsync(
-                                () -> {
+                                UsageContext.current().wrapSupplier(() -> {
                                     cancellationManager.checkCancelled(
                                             fileId
                                     );
@@ -88,7 +91,7 @@ public class VideoFrameAnalyzer {
                                             frames.size(),
                                             frame
                                     );
-                                },
+                                }),
                                 executorService
                         );
 
@@ -225,7 +228,7 @@ public class VideoFrameAnalyzer {
                                         message
                                 ),
                                 List.of()
-                        )
+                        ).withUsageType(UsageType.VIDEO_ANALYSIS)
                 );
 
         log.info(

@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.entity.ChatFileChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
@@ -231,7 +233,7 @@ public class GeminiDramaStoryPlanner {
                             new ChatModelMessage("user", prompt)
                     ),
                     List.of()
-            ));
+            ).withUsageType(UsageType.VIDEO_ANALYSIS));
             if (response == null || !StringUtils.hasText(response.content())) return List.of();
             String content = response.content().replace("```json", "").replace("```", "").trim();
             int begin = content.indexOf('{');

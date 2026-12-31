@@ -1,5 +1,6 @@
 package com.agent.aiagent.provider.chat;
 
+import com.agent.aiagent.domain.usage.UsageType;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -9,34 +10,44 @@ public record ChatModelRequest(
         List<ChatModelTool> tools,
         Integer maxOutputTokens,
         String personaInstructions,
-        String selectedModelId
+        String selectedModelId,
+        UsageType usageType
 ) {
 
     public ChatModelRequest(ChatModelType modelType, List<ChatModelMessage> messages, List<ChatModelTool> tools) {
-        this(modelType, messages, tools, null, null, null);
+        this(modelType, messages, tools, null, null, null, null);
     }
 
     public ChatModelRequest(ChatModelType modelType, List<ChatModelMessage> messages,
                             List<ChatModelTool> tools, Integer maxOutputTokens) {
-        this(modelType, messages, tools, maxOutputTokens, null, null);
+        this(modelType, messages, tools, maxOutputTokens, null, null, null);
     }
 
     public ChatModelRequest(ChatModelType modelType, List<ChatModelMessage> messages, List<ChatModelTool> tools,
                             Integer maxOutputTokens, String personaInstructions) {
-        this(modelType, messages, tools, maxOutputTokens, personaInstructions, null);
+        this(modelType, messages, tools, maxOutputTokens, personaInstructions, null, null);
+    }
+
+    public ChatModelRequest(ChatModelType modelType, List<ChatModelMessage> messages, List<ChatModelTool> tools,
+                            Integer maxOutputTokens, String personaInstructions, String selectedModelId) {
+        this(modelType, messages, tools, maxOutputTokens, personaInstructions, selectedModelId, null);
+    }
+
+    public ChatModelRequest withUsageType(UsageType type) {
+        return new ChatModelRequest(modelType, messages, tools, maxOutputTokens, personaInstructions, selectedModelId, type);
     }
 
     public ChatModelRequest withSelectedModelId(String modelId) {
-        return new ChatModelRequest(modelType, messages, tools, maxOutputTokens, personaInstructions, modelId);
+        return new ChatModelRequest(modelType, messages, tools, maxOutputTokens, personaInstructions, modelId, usageType);
     }
 
     // Only the conversation orchestrator sets this server-resolved snapshot.
     public ChatModelRequest withPersonaInstructions(String instructions) {
-        return new ChatModelRequest(modelType, messages, tools, maxOutputTokens, instructions, selectedModelId);
+        return new ChatModelRequest(modelType, messages, tools, maxOutputTokens, instructions, selectedModelId, usageType);
     }
 
     public ChatModelRequest withMessagesAndTools(List<ChatModelMessage> nextMessages, List<ChatModelTool> nextTools) {
-        return new ChatModelRequest(modelType, nextMessages, nextTools, maxOutputTokens, personaInstructions, selectedModelId);
+        return new ChatModelRequest(modelType, nextMessages, nextTools, maxOutputTokens, personaInstructions, selectedModelId, usageType);
     }
 
     // Keep persona text outside the canonical message list used by tool guards,

@@ -1,5 +1,8 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+import com.agent.aiagent.domain.usage.UsageContext;
+
 import com.agent.aiagent.domain.file.entity.ChatFileChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
 import com.agent.aiagent.domain.video.model.VideoHighlightSegment;
@@ -397,13 +400,13 @@ public class VideoHighlightSelector {
 
                 CompletableFuture<WindowCandidateResult> future =
                         CompletableFuture.supplyAsync(
-                                () ->
+                                UsageContext.current().wrapSupplier(() ->
                                         selectWindowCandidates(
                                                 windowChunks,
                                                 currentWindowStart,
                                                 currentWindowEnd,
                                                 purpose
-                                        ),
+                                        )),
                                 executorService
                         );
 
@@ -756,7 +759,7 @@ public class VideoHighlightSelector {
                                         )
                                 ),
                                 List.of()
-                        )
+                        ).withUsageType(UsageType.VIDEO_ANALYSIS)
                 );
 
         if (
@@ -2030,7 +2033,7 @@ public class VideoHighlightSelector {
                                             )
                                     ),
                                     List.of()
-                            )
+                            ).withUsageType(UsageType.VIDEO_ANALYSIS)
                     );
 
             if (
