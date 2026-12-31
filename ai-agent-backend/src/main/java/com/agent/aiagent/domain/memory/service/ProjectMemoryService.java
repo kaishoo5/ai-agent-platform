@@ -39,6 +39,7 @@ public class ProjectMemoryService {
             "(?i)(api[ _-]*key|password|passwd|bearer\\s|access[ _-]*token|refresh[ _-]*token|secret[ _-]*key|비밀번호|비번|인증키|액세스 토큰|주민등록번호|gh[pousr]_[a-z0-9]{12,}|github_pat_[a-z0-9_]{12,}|xox[baprs]-[a-z0-9-]{10,}|AIza[a-z0-9_-]{20,}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|(?<!\\d)01[016789][- ]?\\d{3,4}[- ]?\\d{4}(?!\\d)|(?<!\\d)\\d{6}-[1-4]\\d{6}(?!\\d)|sk-[a-z0-9]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[a-zA-Z0-9_-]{10,}\\.)");
     private final ChatProjectRepository projects;
     private final ChatRoomRepository rooms;
+    private final com.agent.aiagent.domain.chat.repository.ChatMessageRepository chatMessages;
     private final ProjectMemoryRepository memories;
     private final AgentMemorySettingsService global;
     private final ModelSettingsService models;
@@ -195,6 +196,10 @@ public class ProjectMemoryService {
 
     /** Called on a separate thread only after a successful response. No model call when disabled/stale. */
     public void autoExtract(ProjectMemorySnapshot snapshot, String user, String answer) {
+        autoExtract(snapshot, user, answer, null);
+    }
+
+    public void autoExtract(ProjectMemorySnapshot snapshot, String user, String answer, String sourceMessageId) {
         if (snapshot == null || !snapshot.enabled() || !snapshot.automatic() || !global.isEnabled()
                 || !ProjectMemoryIntent.automaticFact(user) || sensitive(user) || answer == null || answer.isBlank()
                 || sensitive(answer)) return;
@@ -238,9 +243,17 @@ public class ProjectMemoryService {
             tx.executeWithoutResult(status -> {
                 ChatProject locked = lock(snapshot.projectId());
                 requireCurrent(snapshot, locked, true);
+                var sourceMessage = sourceMessageId == null ? null : chatMessages.findByIdAndRoomId(sourceMessageId, snapshot.roomId())
+                        .filter(m -> "user".equalsIgnoreCase(m.getRole()) && snapshot.projectId().equals(m.getProjectContextId())
+                                && user.equals(m.getContent())).orElseThrow(() -> conflict("기억 출처 메시지가 변경되었습니다."));
+                boolean saved = false;
                 for (Validated value : parsed) {
-                    try { insert(locked, snapshot.roomId(), value, "AUTO"); }
+                    try { insert(locked, snapshot.roomId(), value, "AUTO"); saved = true; }
                     catch (ResponseStatusException ignored) { /* preserve manual/conflicting/pinned records */ }
+                }
+                if (saved && sourceMessage != null) {
+                    sourceMessage.markProjectMemoryInput();
+                    rooms.findById(snapshot.roomId()).ifPresent(ChatRoom::clearSummary);
                 }
             });
         } catch (RuntimeException ex) {

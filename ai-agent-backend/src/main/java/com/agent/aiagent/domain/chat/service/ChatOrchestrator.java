@@ -149,10 +149,7 @@ public class ChatOrchestrator {
                     );
 
             if (!request.isRegenerate()) {
-                chatPersistenceService.saveUserMessage(
-                        roomId,
-                        userContent
-                );
+                request.recordPersistedUserMessage(chatPersistenceService.saveUserMessage(roomId, userContent));
             }
 
             if (request.getProjectMemorySnapshot() != null && com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.explicitSave(userContent)) {

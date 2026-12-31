@@ -85,6 +85,12 @@ public class ChatMessage {
         this.sourceResult = sourceResult;
     }
 
+    public void markProjectMemoryInput() {
+        if ("user".equalsIgnoreCase(role) && sourceResult == null) {
+            sourceResult = "[{\"sourceScope\":\"PROJECT_MEMORY_INPUT\"}]";
+        }
+    }
+
     public void updateContent(
             String content
     ) {

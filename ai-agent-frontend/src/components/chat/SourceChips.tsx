@@ -37,7 +37,7 @@ export default function SourceChips({sources, roomId, messageId, sourcesPersiste
 
     // Keep original array indices for the document/vision preview API, even with mixed sources.
     const fileSources = sources.map((source, index) => ({source, index}))
-         .filter(({source}) => source && source.url == null && source.sourceScope !== "PROJECT_MEMORY");
+         .filter(({source}) => source && source.url == null && source.sourceScope !== "PROJECT_MEMORY" && source.sourceScope !== "PROJECT_MEMORY_INPUT");
     const memoryCount = sources.filter(source => source?.sourceScope === "PROJECT_MEMORY").length;
     const currentSource = selected ? sources[selected.index] : undefined;
     const showPreview = selected && sourcesPersisted && currentSource && sourceKey(currentSource) === selected.key;

@@ -30,11 +30,11 @@ public class ChatPersistenceService {
     private final GeneratedFileService generatedFileService;
     private final ChatTitleSettingsService chatTitleSettingsService;
 
-    public void saveUserMessage(
+    public String saveUserMessage(
             String roomId,
             String content
     ) {
-        transactionTemplate.executeWithoutResult(status -> {
+        return transactionTemplate.execute(status -> {
             ChatRoom chatRoom =
                     chatRoomRepository.findForTitleUpdate(roomId)
                             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다."));
@@ -52,9 +52,11 @@ public class ChatPersistenceService {
                             content
                     );
 
-            chatMessageRepository.save(
-                    chatMessage
-            );
+            if (chatRoom.getProjectId() != null
+                    && com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.explicitSave(content)) {
+                chatMessage.markProjectMemoryInput();
+            }
+            chatMessageRepository.save(chatMessage);
 
             if (
                     isFirstUserMessage
@@ -71,6 +73,7 @@ public class ChatPersistenceService {
             }
 
             chatRoom.touch();
+            return chatMessage.getId();
         });
     }
 

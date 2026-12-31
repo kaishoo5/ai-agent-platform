@@ -182,7 +182,11 @@ class ProjectMemoryIntegrationTest {
                 [{"category":"TECH_STACK","topic":"Java 버전","content":"Java 25를 사용한다"},
                  {"category":"TECH_STACK","topic":"허위","content":"Go 9를 사용한다"}]
                 """, true, List.of()));
-        service.autoExtract(snapshot(room), user, response);
+        var userMessage = messages.saveAndFlush(new ChatMessage(rooms.findById(room).orElseThrow(), "user", user));
+        service.autoExtract(snapshot(room), user, response, userMessage.getId());
+        assertThat(messages.findById(userMessage.getId()).orElseThrow().getSourceResult()).contains("PROJECT_MEMORY_INPUT");
+        assertThat(history.createConversationContext(room, false)).extracting(ChatModelMessage::getContent)
+                .noneMatch(text -> text.contains(user));
         assertThat(service.state(a).items()).hasSize(1);
         assertThat(service.state(a).items().getFirst().sourceType()).isEqualTo("AUTO");
         assertThat(service.state(a).items().getFirst().content()).isEqualTo("Java 25를 사용한다");

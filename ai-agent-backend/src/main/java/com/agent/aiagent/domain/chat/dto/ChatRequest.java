@@ -39,6 +39,11 @@ public class ChatRequest {
     private List<com.agent.aiagent.domain.rag.model.ChatSource> projectRagSources = List.of();
 
     @com.fasterxml.jackson.annotation.JsonIgnore
+    private String persistedUserMessageId;
+
+    public void recordPersistedUserMessage(String id) { persistedUserMessageId = id; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot projectMemorySnapshot;
     @com.fasterxml.jackson.annotation.JsonIgnore
     private List<com.agent.aiagent.domain.memory.service.ProjectMemoryService.Selection> selectedProjectMemories = List.of();

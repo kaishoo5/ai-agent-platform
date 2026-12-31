@@ -903,7 +903,7 @@ public class ChatStreamingExecutor {
             if (projectMemory != null && snapshot != null && snapshot.automatic() && snapshot.enabled() && normal
                     && !request.isRegenerate() && !request.isAutoTitleSuppressed()
                     && (request.getFileIds() == null || request.getFileIds().isEmpty())) {
-                Thread.startVirtualThread(context.wrap(() -> projectMemory.autoExtract(snapshot, userContent, assistantContent)));
+                Thread.startVirtualThread(context.wrap(() -> projectMemory.autoExtract(snapshot, userContent, assistantContent, request.getPersistedUserMessageId())));
             }
             return; // never extract a project conversation into global Memory
         }
