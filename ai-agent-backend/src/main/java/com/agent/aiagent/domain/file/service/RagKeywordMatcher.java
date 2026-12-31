@@ -11,7 +11,7 @@ final class RagKeywordMatcher {
             "[\\p{L}\\p{N}]+(?:[._/\\\\:$-][\\p{L}\\p{N}]+)*(?:[+#]+)?");
     private static final Pattern GROUPING_COMMA = Pattern.compile("(?<=\\d),(?=\\d{3}(?:\\D|$))");
     private static final Pattern DATE_SLASH = Pattern.compile("(?<!\\d)(\\d{4})/(\\d{2})/(\\d{2})(?!\\d)");
-    private static final Pattern JOIN_UNIT = Pattern.compile("(?<=\\d)\\s+(?=(?:원|년|월|일|달러)(?![가-힣]))");
+    private static final Pattern JOIN_UNIT = Pattern.compile("(?<=\\d)\\s+(?=(?:원|년|월|일|달러|초|분|시간)(?![가-힣]))");
     private static final Pattern HANGUL = Pattern.compile("[가-힣]+");
     private static final Pattern CAMEL = Pattern.compile("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
     private static final Pattern TECH_SEPARATOR = Pattern.compile("[._/\\\\:$-]+");
@@ -22,6 +22,10 @@ final class RagKeywordMatcher {
     private static final Pattern RANGE = Pattern.compile(
             "(?:[~∼≥≤]|>=|<=|이상|이하|초과|미만|이후|이전|부터|까지|비교|차이|\\b(?:between|compare|versus|vs|before|after|since|range|at least|at most)\\b)",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern RANGE_SYMBOL = Pattern.compile("[~∼≥≤]|>=|<=");
+    private static final Pattern DURATION_MODIFIER = Pattern.compile("^([0-9]+(?:\\.[0-9]+)?(?:초|분|시간))짜리$");
+    private static final Pattern ENGLISH_DURATION = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)-?(seconds?|minutes?|hours?)");
+    private static final Pattern ENGLISH_DURATION_UNIT = Pattern.compile("seconds?|minutes?|hours?");
     private static final Set<String> UNITS = Set.of("원", "년", "월", "일", "달러");
     private static final double PARTIAL_WEIGHT = 0.80;
     private static final Set<String> STOP_WORDS = Set.of(
@@ -49,15 +53,21 @@ final class RagKeywordMatcher {
     }
 
     static Query query(String question) {
-        List<String> tokens = rawTokens(question).stream().map(RagKeywordMatcher::lower).toList();
+        var analyzed = RagNumericQueryIntent.analyze(rawTokens(question));
+        List<String> tokens = analyzed.stream().map(RagNumericQueryIntent.LexicalToken::value).toList();
         Set<String> terms = new LinkedHashSet<>();
         Set<String> numeric = new LinkedHashSet<>();
-        for (String token : tokens) {
+        boolean ambiguousNumeric = false;
+        for (var lexical : analyzed) {
+            String token = lexical.value();
             String stem = stem(token);
             if (!STOP_WORDS.contains(token) && !STOP_WORDS.contains(stem)
                     && (token.length() >= 2 || Character.isDigit(token.charAt(0)))) {
                 terms.add(token);
-                if (hasDigit(stem)) {
+                if (lexical.role() == RagNumericQueryIntent.Role.AMBIGUOUS) {
+                    ambiguousNumeric = true;
+                }
+                if (lexical.role() == RagNumericQueryIntent.Role.TARGET && hasDigit(stem)) {
                     // A scoped technical path may have extra nested segments; its numeric segments remain exact.
                     for (String part : stem.split("/")) {
                         if (hasDigit(part)) {
@@ -70,7 +80,8 @@ final class RagKeywordMatcher {
         // Single explicit value lookup requires actual evidence. Multiple values and ranges may
         // retrieve separate evidence and nearby semantic context; do not enforce equality there.
         return new Query(tokens, terms, path(question), numeric,
-                numeric.size() == 1 && !RANGE.matcher(question).find());
+                numeric.size() == 1 && !ambiguousNumeric && !RANGE.matcher(String.join(" ", tokens)).find()
+                        && !RANGE_SYMBOL.matcher(question).find());
     }
 
     static Document document(String content) {
@@ -109,6 +120,10 @@ final class RagKeywordMatcher {
                         partials.add(joined);
                     }
                 }
+            }
+            if (index + 1 < tokens.size() && DIGITS.matcher(token).matches()
+                    && ENGLISH_DURATION_UNIT.matcher(tokens.get(index + 1)).matches()) {
+                numeric.add(token + "-" + RagNumericQueryIntent.singularDuration(tokens.get(index + 1)));
             }
             if (index + 1 < tokens.size() && ASCII_WORD.matcher(token).matches() && DIGITS.matcher(tokens.get(index + 1)).matches()) {
                 String joined = token + tokens.get(index + 1);
@@ -257,6 +272,14 @@ final class RagKeywordMatcher {
     }
 
     private static String stem(String token) {
+        var duration = DURATION_MODIFIER.matcher(token);
+        if (duration.matches()) {
+            return duration.group(1);
+        }
+        var englishDuration = ENGLISH_DURATION.matcher(token);
+        if (englishDuration.matches()) {
+            return englishDuration.group(1) + "-" + RagNumericQueryIntent.singularDuration(englishDuration.group(2));
+        }
         if (UNITS.stream().anyMatch(unit -> token.endsWith(unit) && hasDigit(token))) {
             return token;
         }
