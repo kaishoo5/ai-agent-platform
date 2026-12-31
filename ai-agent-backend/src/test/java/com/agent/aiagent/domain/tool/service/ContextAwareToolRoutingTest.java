@@ -191,6 +191,49 @@ class ContextAwareToolRoutingTest {
     }
 
     @Test
+    void privateProjectResultAndIndependentPublicWebRequestAreBothHandledWithoutLeakage() {
+        var r = request("프로젝트 공용 파일에서 코드명 찾아줘. 그리고 오늘 서울 날씨 알려줘.", true);
+        var c = route(r);
+        assertThat(names(c)).containsExactlyInAnyOrder("attachment_search", "web_search");
+        var source = com.agent.aiagent.domain.rag.model.ChatSource.project("project", "file", "private.txt", "txt", 0, null, null, "chunk");
+        when(search.execute(anyMap(), any(ToolExecutionContext.class))).thenReturn(
+                ToolResult.success("PRIVATE_PROJECT_FILE_FIXTURE", Map.of("unifiedRag", true, "ragSources", List.of(source))));
+        when(provider.chatOnce(any())).thenReturn(call(new ChatModelToolCall("attachment_search", Map.of("query", "코드명", "scope", "ALL"))));
+        run(r, c);
+        verify(search).execute(argThat(args -> "PROJECT".equals(args.get("scope"))), any(ToolExecutionContext.class));
+        verify(web).execute(argThat(args -> args.get("query").toString().contains("서울 날씨")
+                && !args.get("query").toString().contains("PRIVATE_PROJECT_FILE_FIXTURE")
+                && !args.get("query").toString().contains("프로젝트")), any(ToolExecutionContext.class));
+        verify(provider).chatOnce(any());
+        verify(provider).chat(argThat(req -> req.tools().isEmpty()
+                && req.messages().stream().anyMatch(m -> m.getContent().contains("PRIVATE_PROJECT_FILE_FIXTURE"))));
+    }
+
+    @Test
+    void terminalProjectFailureStillProcessesOnlyExplicitIndependentPublicClause() {
+        var r = request("프로젝트 공용 파일에서 코드명 찾아줘. 그리고 오늘 서울 날씨 알려줘.", true);
+        var c = route(r);
+        when(search.execute(anyMap(), any(ToolExecutionContext.class))).thenReturn(
+                ToolResult.failure(ToolResult.FailureReason.EXTERNAL_CONSENT_REQUIRED, "동의 필요"));
+        when(provider.chatOnce(any())).thenReturn(call(new ChatModelToolCall("attachment_search", Map.of("query", "코드명"))))
+                .thenThrow(new AssertionError("unnecessary discovery call"));
+        run(r, c);
+        verify(search).execute(anyMap(), any(ToolExecutionContext.class));
+        verify(web).execute(argThat(args -> args.get("query").toString().contains("서울 날씨")
+                && !args.get("query").toString().contains("코드명")), any(ToolExecutionContext.class));
+        verify(provider).chatOnce(any());
+        verify(provider).chat(argThat(req -> req.tools().isEmpty()));
+    }
+
+    @Test
+    void codeEditingInstructionsAndMemoryRecallNeverGrantWriteAccess() {
+        var how = request("로컬 Example.java 코드 수정 방법 알려줘.", false);
+        assertThat(names(route(how))).contains("read_file").doesNotContain("write_file", "ai_edit_code");
+        var recall = request("이전에 결정한 소스코드 수정 규칙 알려줘.", true);
+        assertThat(names(route(recall))).isEmpty();
+    }
+
+    @Test
     void explicitProjectFailureDoesNotOfferOrExecuteFallbackSearch() {
         var r = request("프로젝트 공용 파일에서 코드명 찾아줘.", true);
         var c = route(r);

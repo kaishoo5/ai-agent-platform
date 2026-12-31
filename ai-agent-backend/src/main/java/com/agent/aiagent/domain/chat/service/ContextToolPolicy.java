@@ -48,6 +48,7 @@ public final class ContextToolPolicy {
     private final boolean time;
     private final boolean excel;
     private final List<String> externalClauses;
+    private final List<String> memoryClauses;
     private final String question;
     private final AtomicInteger modelCalls = new AtomicInteger();
     private final AtomicInteger toolCalls = new AtomicInteger();
@@ -59,7 +60,7 @@ public final class ContextToolPolicy {
 
     private ContextToolPolicy(String question, boolean memoryLookup, boolean projectFile, boolean roomFile,
                               boolean sourceAnalysis, boolean localRead, boolean localWrite, boolean video,
-                              boolean calculator, boolean time, boolean excel, List<String> externalClauses) {
+                              boolean calculator, boolean time, boolean excel, List<String> externalClauses, List<String> memoryClauses) {
         this.question = question;
         this.memoryLookup = memoryLookup;
         this.projectFile = projectFile;
@@ -72,6 +73,7 @@ public final class ContextToolPolicy {
         this.time = time;
         this.excel = excel;
         this.externalClauses = List.copyOf(externalClauses);
+        this.memoryClauses = List.copyOf(memoryClauses);
     }
 
     public static ContextToolPolicy from(ChatRequest request, boolean hasFiles, boolean hasCode, boolean hasVideo) {
@@ -81,6 +83,7 @@ public final class ContextToolPolicy {
         boolean memory = false, projectFile = false, roomFile = false, source = false, local = false, write = false;
         boolean video = false, calculator = false, time = false, excel = false;
         List<String> external = new ArrayList<>();
+        List<String> memoryParts = new ArrayList<>();
         for (String raw : independentClauses(question)) {
             String clause = raw.strip();
             if (clause.isBlank()) continue;
@@ -89,24 +92,30 @@ public final class ContextToolPolicy {
             boolean src = SOURCE.matcher(clause).find() && ACTION.matcher(clause).find();
             boolean localTarget = LOCAL_TARGET.matcher(clause).find();
             boolean externalRequest = EXTERNAL.matcher(clause).find();
+            boolean instructionQuestion = clause.matches("(?is).*(방법|사용법|how to|어떻게.{0,15}(?:할 수|하나요)).*");
             boolean internal = INTERNAL.matcher(clause).find()
-                    || (PROJECT.matcher(clause).find() && clause.matches("(?is).*(버전|이름|일정|결정|개발 항목|규칙|기술 스택|사용 중|version|schedule|decision).*"))
+                    || (PROJECT.matcher(clause).find() && !instructionQuestion
+                        && clause.matches("(?is).*(버전|이름|일정|결정|개발 항목|규칙|기술 스택|사용 중|version|schedule|decision).*"))
                     || (RECALL.matcher(clause).find() && (request.getRagProjectId() != null || PROJECT.matcher(clause).find()));
+            boolean localScope = clause.matches("(?is).*(로컬|작업 폴더|워크스페이스|workspace|local|저장소|repository).*");
             boolean explicitLocal = !pf && !rf && localTarget && ACTION.matcher(clause).find()
-                    && (!hasCode || clause.matches("(?is).*(로컬|작업 폴더|워크스페이스|workspace|local|저장소|repository).*"));
+                    && (!hasCode || localScope) && (!internal || localScope)
+                    && !clause.matches("(?is).*(파일.{0,10}(?:읽지|검색하지|열지|조회하지)|접근하지|do not (?:read|search|access)).*");
             // Internal questions do not become file or web requests merely because they mention a project or a technical term.
             boolean recall = internal && !pf && !rf && !explicitLocal;
             memory |= recall;
+            if (recall) memoryParts.add(clause);
             projectFile |= pf;
             roomFile |= rf && !recall;
             source |= !recall && !pf && hasCode && (src || rf || PROJECT.matcher(clause).find() && ACTION.matcher(clause).find());
             local |= explicitLocal && !recall && !externalRequest;
-            write |= explicitLocal && !recall && !externalRequest && MUTATION.matcher(clause).find();
+            write |= explicitLocal && !recall && !externalRequest && MUTATION.matcher(clause).find()
+                    && !clause.matches("(?is).*(방법|어떻게|가능한지|할 수 있|예시|설명|하지 말|하지마|하지 마|how to|example|do not).*");
             video |= VIDEO.matcher(clause).find() && !recall;
             calculator |= CALCULATE.matcher(clause).find() && !recall;
             time |= TIME.matcher(clause).find() && !recall;
             excel |= EXCEL.matcher(clause).find() && !recall;
-            if (externalRequest && !internal && !pf && !rf && !explicitLocal && !PROJECT.matcher(clause).find()
+            if (externalRequest && !internal && !pf && !rf && !explicitLocal && !clause.matches("(?is).*(우리|현재|내|이)\\s*프로젝트.*|.*(?:our|my|this) project.*")
                     && !EXTERNAL_FORBIDDEN.matcher(clause).find() && !ProjectMemoryService.sensitive(clause)) {
                 external.add(clause);
             }
@@ -120,7 +129,7 @@ public final class ContextToolPolicy {
         roomFile |= attachmentAnalysis;
         source |= hasCode && attachmentAnalysis && (SOURCE.matcher(question).find() || PROJECT.matcher(question).find());
         return new ContextToolPolicy(question, memory, projectFile, roomFile, source, local, write,
-                video || hasVideo && !memory && external.isEmpty(), calculator, time, excel, external);
+                video || hasVideo && !memory && external.isEmpty(), calculator, time, excel, external, memoryParts);
     }
 
     private static List<String> independentClauses(String question) {
@@ -161,9 +170,9 @@ public final class ContextToolPolicy {
 
     public boolean memoryLookup() { return memoryLookup; }
     public boolean projectRecall(String projectId) {
-        return memoryLookup && !question.matches("(?is).*(개인\\s*선호|내\\s*선호|my preference).*")
-                && (projectId != null || PROJECT.matcher(question).find() || INTERNAL.matcher(question).find()
-                    && !question.matches("(?is).*(기억해달라고|기억한 내용|기억 내용).*"));
+        return memoryLookup && !question.matches("(?is).*(개인\\s*선호|내\\s*선호|내 취향|내가 좋아하는|내가 싫어하는|my preference|my favorite).*")
+                && (projectId != null || PROJECT.matcher(question).find()
+                    || question.matches("(?is).*(운영\\s*서버|내부\\s*서버|배포\\s*일정|개발\\s*(?:규칙|항목|계획)|브랜치\\s*명|deployment schedule|internal server).*"));
     }
     public boolean memoryOnly() {
         return memoryLookup && !projectFile && !roomFile && !localRead && !video && !calculator && !time && !excel && externalClauses.isEmpty();
@@ -176,17 +185,30 @@ public final class ContextToolPolicy {
     public boolean webAllowed() { return !externalClauses.isEmpty(); }
     public boolean videoRequested() { return video; }
     public String webQuery() { return String.join(" ", externalClauses); }
+    public String memoryQuery() { return memoryOnly() || memoryClauses.isEmpty() ? question : String.join(" ", memoryClauses); }
     public Map<String, Object> constrainedArguments(String name, Map<String, Object> arguments) {
         Map<String, Object> safe = new LinkedHashMap<>(arguments == null ? Map.of() : arguments);
         // Search providers receive only the authorized public clause, not model-derived memory or file content.
         if ("web_search".equals(name) && webAllowed()) safe.put("query", webQuery());
-        if ("attachment_search".equals(name)) {
-            if ((projectFile && !roomFile) || roomSearchBlocked) safe.put("scope", "PROJECT");
-            else if ((roomFile && !projectFile) || projectSearchBlocked) safe.put("scope", "ROOM");
-        }
+        if ("attachment_search".equals(name)) safe.put("scope", resolveSearchScope(Objects.toString(safe.get("scope"), "ALL")));
         return Map.copyOf(safe);
     }
     public String question() { return question; }
+
+    public String resolveSearchScope(String requested) {
+        if ((projectFile && !roomFile) || roomSearchBlocked) return "PROJECT";
+        if ((roomFile && !projectFile) || projectSearchBlocked) return "ROOM";
+        if ("PROJECT".equalsIgnoreCase(requested)) return "PROJECT";
+        if ("ROOM".equalsIgnoreCase(requested)) return "ROOM";
+        return "ALL";
+    }
+
+    public static String safeToolName(String name) {
+        return name != null && (LOCAL_READ.contains(name) || LOCAL_WRITE.contains(name) || SOURCE_TOOLS.contains(name)
+                || Set.of("attachment_search", "web_search", "current_time", "calculator", "create_excel", "video_shorts_generate",
+                    "video_summary_generate", "drama_summary_generate", "video_edit", "video_font_list", "video_style_preset_lookup",
+                    "project_memory_save").contains(name)) ? name : "UNKNOWN";
+    }
 
     public void blockSearchScope(String scope) {
         if ("PROJECT".equals(scope) || "ALL".equals(scope)) projectSearchBlocked = true;

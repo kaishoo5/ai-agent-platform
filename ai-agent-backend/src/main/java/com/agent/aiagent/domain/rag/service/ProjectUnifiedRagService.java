@@ -43,9 +43,9 @@ public class ProjectUnifiedRagService {
     @Transactional
     public ToolResult search(ToolExecutionContext context, String query, String requestedScope, Long startMillis, Long endMillis) {
         var snapshot = context.projectScope();
-        String scope = ProjectRagAccess.scope(requestedScope, snapshot == null ? context.originalQuestion() : snapshot.question());
+        String scope = context.searchScope(requestedScope);
         if ("ROOM".equals(scope)) return null;
-        if (snapshot != null && ProjectRagAccess.explicitlyNotRetrieval(snapshot.question())) return null;
+        if (context.routingPolicy() == null && snapshot != null && ProjectRagAccess.explicitlyNotRetrieval(snapshot.question())) return null;
         if (snapshot == null || snapshot.projectId() == null) {
             return "PROJECT".equals(scope) ? ToolResult.failure(PROJECT_ACCESS_DENIED, "현재 프로젝트 공용 파일에 접근할 수 없습니다.") : null;
         }

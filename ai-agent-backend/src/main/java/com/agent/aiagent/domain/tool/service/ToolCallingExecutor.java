@@ -315,7 +315,7 @@ public class ToolCallingExecutor {
                 if (!blocked.isEmpty()) {
                     log.warn("Tool blocked. roomId={}, projectId={}, reason=NOT_ALLOWED_FOR_CONTEXT, blockedTools={}",
                             request.getRoomId(), request.getRagProjectId(), blocked.stream().map(call ->
-                                    call.name() != null && call.name().matches("[a-z_]{1,50}") ? call.name() : "UNKNOWN").toList());
+                                    com.agent.aiagent.domain.chat.service.ContextToolPolicy.safeToolName(call.name())).toList());
                     request.suppressMemoryExtraction();
                     if (!response.completedNormally()) request.suppressAutoTitle();
                     var permitted = response.toolCalls().stream().filter(call -> !blocked.contains(call)).toList();
@@ -892,8 +892,9 @@ public class ToolCallingExecutor {
                         "접근 가능한 첨부 소스를 확인하지 못했습니다. 분석할 파일을 첨부하거나 확인해 주세요.", videoResults, safeSources);
             }
             // Non-recoverable scope failures must never grant alternative search capabilities.
-            if (routing != null && toolResults.stream().anyMatch(result -> result != null && !result.success()
-                    && result.failureReason().scopeBlocked())) {
+            boolean terminalSearchFailure = toolResults.stream().anyMatch(result -> result != null && !result.success()
+                    && result.failureReason().scopeBlocked());
+            if (routing != null && terminalSearchFailure) {
                 Set<String> blockedScopes = new HashSet<>();
                 for (int i = 0; i < response.toolCalls().size(); i++) {
                     if (toolResults.get(i) != null && !toolResults.get(i).success() && toolResults.get(i).failureReason().scopeBlocked()
@@ -1192,7 +1193,9 @@ public class ToolCallingExecutor {
                 stagnantRounds = newEvidence ? 0 : stagnantRounds + 1;
                 if (failedRounds >= 2 || stagnantRounds >= 3) {
                     log.warn("Tool exploration stopped. roomId={}, reason=NO_PROGRESS", request.getRoomId());
-                    routing.setAllowed(Set.of());
+                    Set<String> remaining = new HashSet<>(routing.allowed());
+                    response.toolCalls().forEach(call -> remaining.remove(call.name()));
+                    routing.setAllowed(remaining);
                 }
             }
 
@@ -1206,6 +1209,22 @@ public class ToolCallingExecutor {
                             toolResults,
                             originalTools
                     );
+            // Explicitly independent web requests do not require another selection call after
+            // project lookup succeeds or is terminally blocked. Use only the public user clause.
+            if ((request.usedProjectRag() || terminalSearchFailure)
+                    && routing != null && routing.webAllowed() && routing.allowsExecution("web_search")) {
+                ChatModelToolCall publicSearch = new ChatModelToolCall("web_search", Map.of("query", routing.webQuery()));
+                List<ToolResult> publicResults = toolCallProcessor.execute(List.of(publicSearch), toolExecutionContext);
+                if (!publicResults.isEmpty()) {
+                    WebSearchSources.append(safeSources, publicResults.getFirst());
+                    currentRequest = chatModelRequestBuilder.appendToolResults(currentRequest, List.of(publicSearch),
+                            publicResults, originalTools);
+                }
+                Set<String> remaining = new HashSet<>(routing.allowed());
+                remaining.remove("web_search");
+                routing.setAllowed(remaining);
+            }
+
             if (routing != null) {
                 currentRequest = currentRequest.withMessagesAndTools(currentRequest.messages(),
                         currentRequest.tools().stream().filter(tool -> routing.allowsExecution(tool.name())).toList());
@@ -1216,8 +1235,8 @@ public class ToolCallingExecutor {
             }
 
             // Once private project evidence has entered the conversation, finish with the same
-            // snapshotted model and no more Tools. This prevents model-derived web/tool arguments
-            // from forwarding the evidence and keeps the combined search prompt bounded.
+            // snapshotted model and no more Tools. The only independent public search above
+            // was server constrained to the original public clause, not project evidence.
             if (request.usedProjectRag()) {
                 ChatModelRequest finalRequest = createFinalRequest(currentRequest, List.of());
                 List<ChatModelMessage> referenceMessages = finalRequest.messages().stream()

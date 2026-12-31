@@ -169,14 +169,16 @@ public class ChatOrchestrator {
                             progressReporter
                     );
 
+            var routing = request.getToolRoutingPolicy();
             if (projectMemory != null && request.getProjectMemorySnapshot() != null
+                    && (routing == null || !routing.memoryOnly() || routing.projectRecall(lease.projectId()))
                     && (executionContext.videoRequestPolicy() == null ||
                         (executionContext.videoRequestPolicy().preferredTool() == null && !executionContext.videoRequestPolicy().needsSource()))) {
-                request.selectProjectMemories(projectMemory.select(request.getProjectMemorySnapshot(), userContent,
+                request.selectProjectMemories(projectMemory.select(request.getProjectMemorySnapshot(),
+                        routing != null && routing.memoryLookup() ? routing.memoryQuery() : userContent,
                         lease.modelId(executionContext.modelRequest().modelType())));
             }
             com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
-            var routing = request.getToolRoutingPolicy();
             if (routing != null && routing.memoryOnly() && routing.projectRecall(lease.projectId())
                     && !request.hasProjectMemorySelection()) {
                 request.suppressMemoryExtraction();

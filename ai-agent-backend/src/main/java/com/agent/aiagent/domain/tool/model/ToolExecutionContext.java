@@ -19,6 +19,13 @@ public record ToolExecutionContext(
                         : List.copyOf(fileIds);
     }
 
+    public String searchScope(String requested) {
+        return routingPolicy == null
+                ? com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(requested,
+                        projectScope == null ? originalQuestion : projectScope.question())
+                : routingPolicy.resolveSearchScope(requested);
+    }
+
     public record ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question,
                                java.util.concurrent.atomic.AtomicBoolean lookupClaim) {
         public ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question) {

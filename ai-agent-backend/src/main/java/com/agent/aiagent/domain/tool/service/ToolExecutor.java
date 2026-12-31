@@ -84,8 +84,7 @@ public class ToolExecutor {
         }
         if (routing != null) arguments = routing.constrainedArguments(toolName, arguments);
         if (routing != null && "attachment_search".equals(toolName)) {
-            String scope = com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(
-                    java.util.Objects.toString(arguments.get("scope"), "ALL"), routing.question());
+            String scope = context.searchScope(java.util.Objects.toString(arguments.get("scope"), "ALL"));
             if (!routing.searchAllowed(scope) || "PROJECT".equals(scope) && !routing.projectFile()
                     || "ROOM".equals(scope) && !routing.roomFile()
                     || "ALL".equals(scope) && !(routing.projectFile() && routing.roomFile())) {
@@ -169,8 +168,7 @@ public class ToolExecutor {
         }
         var project = context.projectScope();
         String scope = "attachment_search".equals(toolName)
-                ? com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(
-                        java.util.Objects.toString(arguments.get("scope"), "ALL"), project == null ? context.originalQuestion() : project.question())
+                ? context.searchScope(java.util.Objects.toString(arguments.get("scope"), "ALL"))
                 : "-";
         log.warn("Tool 실행 실패. toolName={}, reasonCode={}, message={}, roomId={}, projectId={}, scope={}, durationMs={}",
                 toolName, result.failureReason(), result.failureReason().safeMessage(), context.roomId(),

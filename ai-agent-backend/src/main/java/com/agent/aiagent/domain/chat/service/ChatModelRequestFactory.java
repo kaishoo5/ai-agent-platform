@@ -65,6 +65,7 @@ public class ChatModelRequestFactory {
         ContextToolPolicy preliminary = ContextToolPolicy.from(request, false, false, false);
         ChatAttachmentContext attachmentContext =
                 fontListRequest || presetLookupRequest || presetNonExecutionRequest || preliminary.memoryOnly()
+                        || (preliminary.projectFile() && !preliminary.roomFile() && !preliminary.videoRequested())
                         || (preliminary.webAllowed() && !preliminary.roomFile() && !preliminary.projectFile() && !preliminary.localRead()
                             && !preliminary.videoRequested() && (request.getFileIds() == null || request.getFileIds().isEmpty()))
                         ? new ChatAttachmentContext(List.of(), List.of())
