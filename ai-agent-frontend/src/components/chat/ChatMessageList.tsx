@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 
 import {editChatMessage} from "../../api/chatApi";
-import {streamChat} from "../../services/chatStreamService";
+import {streamChat, ChatModelStreamError} from "../../services/chatStreamService";
 import {useChatStore} from "../../store/chatStore";
 import type {ChatMessage} from "../../types/chat";
 
@@ -52,6 +52,7 @@ function ChatMessageList() {
     const handledSearchToken = useRef<number | null>(null);
 
     const personaUpdatingRoomId = useChatStore((state) => state.personaUpdatingRoomId);
+    const modelUpdatingRoomId = useChatStore((state) => state.modelUpdatingRoomId);
     const isGenerating = useChatStore(
         (state) => state.isGenerating,
     );
@@ -279,7 +280,8 @@ function ChatMessageList() {
     ): Promise<void> => {
         if (
             !activeRoomId
-            || (personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
+            || ((personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
+                || (modelUpdatingRoomId !== null && modelUpdatingRoomId === activeRoomId))
             || isGenerating
         ) {
             return;
@@ -492,6 +494,7 @@ function ChatMessageList() {
                 assistantMessage.sourcesPersisted === true,
             );
 
+            if (error instanceof ChatModelStreamError) window.alert(error.message);
             console.error(
                 "AI 응답 재생성 중 오류가 발생했습니다.",
                 error,
@@ -507,7 +510,8 @@ function ChatMessageList() {
     ): Promise<void> => {
         if (
             !activeRoomId
-            || (personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
+            || ((personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
+                || (modelUpdatingRoomId !== null && modelUpdatingRoomId === activeRoomId))
             || isGenerating
         ) {
             return;
@@ -620,6 +624,7 @@ function ChatMessageList() {
                 await setActiveRoom(targetRoomId);
             }
         } catch (error) {
+            if (error instanceof ChatModelStreamError) window.alert(error.message);
             console.error(
                 "사용자 메시지 수정 후 재생성 중 오류가 발생했습니다.",
                 error,

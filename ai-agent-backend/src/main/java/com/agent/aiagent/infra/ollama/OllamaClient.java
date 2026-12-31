@@ -2,6 +2,8 @@ package com.agent.aiagent.infra.ollama;
 
 import com.agent.aiagent.infra.provider.ollama.dto.*;
 import com.agent.aiagent.settings.service.ModelSettingsService;
+import com.agent.aiagent.provider.chat.ChatModelFailure;
+import com.agent.aiagent.provider.chat.ModelProviderType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -62,13 +64,12 @@ public class OllamaClient {
                                         .defaultIfEmpty("")
                                         .flatMap(errorBody -> {
                                             log.error(
-                                                    "Ollama API 오류. status={}, model={}, body={}",
+                                                    "Ollama API 오류. status={}, model={}",
                                                     response.statusCode(),
-                                                    model,
-                                                    errorBody
+                                                    model
                                             );
 
-                                            return response.createException();
+                                            return reactor.core.publisher.Mono.error(ChatModelFailure.http(ModelProviderType.OLLAMA, response.statusCode().value()));
                                         })
                 )
                 .bodyToFlux(
@@ -174,21 +175,7 @@ public class OllamaClient {
                                 request
                         );
 
-                log.info(
-                        "Ollama chatOnce 응답. content={}",
-                        response != null
-                                && response.getMessage() != null
-                                ? response.getMessage().getContent()
-                                : null
-                );
-
-                log.info(
-                        "Ollama chatOnce toolCalls={}",
-                        response != null
-                                && response.getMessage() != null
-                                ? response.getMessage().getToolCalls()
-                                : null
-                );
+                log.info("Ollama chatOnce 응답 수신. model={}", model);
 
                 if (
                         response == null
@@ -213,11 +200,10 @@ public class OllamaClient {
                 ) {
                     log.warn(
                             "Ollama Tool Call JSON 파싱 오류가 발생하여 재시도합니다. "
-                                    + "model={}, attempt={}/{}, body={}",
+                                    + "model={}, attempt={}/{}",
                             model,
                             attempt,
-                            CHAT_ONCE_MAX_ATTEMPTS,
-                            exception.getResponseBody()
+                            CHAT_ONCE_MAX_ATTEMPTS
                     );
 
                     continue;
@@ -268,10 +254,9 @@ public class OllamaClient {
                                         .defaultIfEmpty("")
                                         .flatMap(errorBody -> {
                                             log.error(
-                                                    "Ollama chat 호출 실패. status={}, model={}, body={}",
+                                                    "Ollama chat 호출 실패. status={}, model={}",
                                                     clientResponse.statusCode(),
-                                                    model,
-                                                    errorBody
+                                                    model
                                             );
 
                                             return reactor.core.publisher.Mono.error(
@@ -305,7 +290,7 @@ public class OllamaClient {
     }
 
     private static class OllamaChatException
-            extends RuntimeException {
+            extends ChatModelFailure {
 
         private final int statusCode;
         private final String responseBody;
@@ -315,10 +300,7 @@ public class OllamaClient {
                 String responseBody
         ) {
             super(
-                    "Ollama chat 호출 실패. status="
-                            + statusCode
-                            + ", body="
-                            + responseBody
+                    ChatModelFailure.http(ModelProviderType.OLLAMA, statusCode).getMessage()
             );
 
             this.statusCode = statusCode;

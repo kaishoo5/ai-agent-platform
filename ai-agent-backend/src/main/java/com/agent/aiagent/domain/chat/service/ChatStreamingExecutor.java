@@ -8,6 +8,7 @@ import com.agent.aiagent.domain.rag.model.ChatSource;
 import com.agent.aiagent.domain.video.model.VideoResult;
 import com.agent.aiagent.provider.chat.ChatModelProvider;
 import com.agent.aiagent.provider.chat.ChatModelRequest;
+import com.agent.aiagent.provider.chat.ChatModelFailure;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -232,6 +233,19 @@ public class ChatStreamingExecutor {
                                             true
                                     )
                             ) {
+                                return;
+                            }
+
+                            if (error instanceof ChatModelFailure failure) {
+                                terminated.set(true);
+                                request.suppressAutoTitle();
+                                try {
+                                    emitter.send(SseEmitter.event().name("model_error")
+                                            .data(objectMapper.writeValueAsString(failure.getMessage())));
+                                    emitter.complete();
+                                } catch (Exception disconnected) {
+                                    emitter.completeWithError(disconnected);
+                                }
                                 return;
                             }
 

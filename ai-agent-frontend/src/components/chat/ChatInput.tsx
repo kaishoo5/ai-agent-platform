@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import {cancelChatFileAnalysis, getChatFiles, streamFileAnalysisProgress, uploadChatFile,} from "../../api/chatApi";
-import {streamChat} from "../../services/chatStreamService";
+import {streamChat, ChatModelStreamError} from "../../services/chatStreamService";
 import {useChatStore} from "../../store/chatStore";
 import type {ChatMessage} from "../../types/chat";
 import ChatVideoPlayer from "./ChatVideoPlayer";
@@ -264,6 +264,7 @@ function ChatInput() {
     );
 
     const personaUpdatingRoomId = useChatStore((state) => state.personaUpdatingRoomId);
+    const modelUpdatingRoomId = useChatStore((state) => state.modelUpdatingRoomId);
     const isGenerating = useChatStore(
         (state) => state.isGenerating,
     );
@@ -880,7 +881,8 @@ function ChatInput() {
 
         if (
             !trimmedInput
-            || (personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
+            || ((personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
+                || (modelUpdatingRoomId !== null && modelUpdatingRoomId === activeRoomId))
             || isGenerating
             || playbackUploadingRef.current
         ) {
@@ -1141,7 +1143,7 @@ function ChatInput() {
             updateMessageContent(
                 targetRoomId,
                 assistantMessage.id,
-                "파일 업로드 또는 응답 생성 중 오류가 발생했습니다.",
+                error instanceof ChatModelStreamError ? error.message : "파일 업로드 또는 응답 생성 중 오류가 발생했습니다.",
             );
         } finally {
             finishGenerating();
@@ -1556,7 +1558,8 @@ function ChatInput() {
                                     className="composer-send-button"
                                     disabled={
                                         !input.trim()
-                                        || (personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
+                                        || ((personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
+                || (modelUpdatingRoomId !== null && modelUpdatingRoomId === activeRoomId))
                                         || isPlaybackUploading
                                     }
                                     onClick={() => {

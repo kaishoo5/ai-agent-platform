@@ -30,7 +30,7 @@ public class OllamaChatModelProvider
     public ChatModelResponse chatOnce(
             ChatModelRequest request
     ) {
-        String model = resolveModel(request.modelType());
+        String model = resolveModel(request);
         List<OllamaChatMessage> messages = toOllamaMessages(request.messagesForProvider());
         OllamaChatResponse response =
                 request.maxOutputTokens() != null
@@ -76,9 +76,7 @@ public class OllamaChatModelProvider
     ) {
         return ollamaClient
                 .chat(
-                        resolveModel(
-                                request.modelType()
-                        ),
+                        resolveModel(request),
                         toOllamaMessages(
                                 request.messagesForProvider()
                         ),
@@ -327,9 +325,12 @@ public class OllamaChatModelProvider
     }
 
     private String resolveModel(
-            ChatModelType modelType
+            ChatModelRequest request
     ) {
-        return switch (modelType) {
+        if (request.selectedModelId() != null) {
+            return ModelProviderType.resolveModelName(request.selectedModelId());
+        }
+        return switch (request.modelType()) {
             case TEXT ->
                     modelSettingsService.getTextModel();
 

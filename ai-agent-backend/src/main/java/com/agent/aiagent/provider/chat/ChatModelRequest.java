@@ -8,25 +8,35 @@ public record ChatModelRequest(
         List<ChatModelMessage> messages,
         List<ChatModelTool> tools,
         Integer maxOutputTokens,
-        String personaInstructions
+        String personaInstructions,
+        String selectedModelId
 ) {
 
     public ChatModelRequest(ChatModelType modelType, List<ChatModelMessage> messages, List<ChatModelTool> tools) {
-        this(modelType, messages, tools, null, null);
+        this(modelType, messages, tools, null, null, null);
     }
 
     public ChatModelRequest(ChatModelType modelType, List<ChatModelMessage> messages,
                             List<ChatModelTool> tools, Integer maxOutputTokens) {
-        this(modelType, messages, tools, maxOutputTokens, null);
+        this(modelType, messages, tools, maxOutputTokens, null, null);
+    }
+
+    public ChatModelRequest(ChatModelType modelType, List<ChatModelMessage> messages, List<ChatModelTool> tools,
+                            Integer maxOutputTokens, String personaInstructions) {
+        this(modelType, messages, tools, maxOutputTokens, personaInstructions, null);
+    }
+
+    public ChatModelRequest withSelectedModelId(String modelId) {
+        return new ChatModelRequest(modelType, messages, tools, maxOutputTokens, personaInstructions, modelId);
     }
 
     // Only the conversation orchestrator sets this server-resolved snapshot.
     public ChatModelRequest withPersonaInstructions(String instructions) {
-        return new ChatModelRequest(modelType, messages, tools, maxOutputTokens, instructions);
+        return new ChatModelRequest(modelType, messages, tools, maxOutputTokens, instructions, selectedModelId);
     }
 
     public ChatModelRequest withMessagesAndTools(List<ChatModelMessage> nextMessages, List<ChatModelTool> nextTools) {
-        return new ChatModelRequest(modelType, nextMessages, nextTools, maxOutputTokens, personaInstructions);
+        return new ChatModelRequest(modelType, nextMessages, nextTools, maxOutputTokens, personaInstructions, selectedModelId);
     }
 
     // Keep persona text outside the canonical message list used by tool guards,

@@ -1,5 +1,6 @@
 import {useEffect} from "react";
 
+import ChatRoomModelSelector from "../../components/chat/ChatRoomModelSelector";
 import ChatPersonaSelector from "../../components/chat/ChatPersonaSelector";
 import ChatInput from "../../components/chat/ChatInput";
 import ChatMessageList from "../../components/chat/ChatMessageList";
@@ -45,7 +46,10 @@ function ChatPage() {
                     </span>
                 </div>
 
-                {activeRoom && <ChatPersonaSelector key={activeRoom.id} roomId={activeRoom.id} personaId={activeRoom.personaId}/>}
+                {activeRoom && <div className="chat-header-model-controls">
+                    <ChatPersonaSelector key={activeRoom.id} roomId={activeRoom.id} personaId={activeRoom.personaId}/>
+                    <ChatRoomModelSelector key={activeRoom.id} roomId={activeRoom.id} selection={activeRoom.modelSelection}/>
+                </div>}
 
                 <div className="chat-header-status">
                     <span
