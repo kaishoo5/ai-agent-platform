@@ -88,18 +88,24 @@ public class ToolCallingExecutor {
                     "기존 기억 저장 요청의 답변 재생성으로는 다시 저장하지 않습니다. 새 저장 요청을 보내 주세요.", List.of(), List.of());
         }
         String fact = com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.fact(question);
-        if (fact == null || request.getProjectMemorySnapshot() == null)
+        if (fact == null || request.getProjectMemorySnapshot() == null) {
+            request.suppressAutoTitle();
             return chatStreamingExecutor.executeCompletedResponse(emitter, request, "명시적인 프로젝트 기억 저장 요청이 필요합니다.", List.of(), List.of());
+        }
         String lower = fact.toLowerCase(java.util.Locale.ROOT);
         String category = lower.contains("들여쓰기") || lower.contains("규칙") || lower.contains("indent") ? "RULE"
                 : lower.contains("완료") || lower.contains("진행") ? "PROGRESS"
                 : lower.matches("(?s).*(java|spring|react|mariadb|mysql|postgres|\\bdb\\b|기술 스택).*") ? "TECH_STACK" : "OTHER";
         String topic = fact.substring(0, Math.min(120, fact.length()));
-        request.suppressAutoTitle();
+        request.suppressMemoryExtraction();
+        request.markToolUsed();
         List<ToolResult> results = toolCallProcessor.execute(List.of(new ChatModelToolCall("project_memory_save",
                 Map.of("category", category, "topic", topic))),
                 new ToolExecutionContext(request.getRoomId(), List.of(), null, null, request.getProjectMemorySnapshot(), question));
-        String response = results == null || results.isEmpty() ? "프로젝트 기억을 저장하지 못했습니다." : results.getFirst().content();
+        boolean success = results != null && !results.isEmpty() && results.getFirst() != null && results.getFirst().success();
+        if (!success) request.suppressAutoTitle();
+        String response = results == null || results.isEmpty() || results.getFirst() == null
+                ? "프로젝트 기억을 저장하지 못했습니다." : results.getFirst().content();
         return chatStreamingExecutor.executeCompletedResponse(emitter, request, response, List.of(), List.of());
     }
 
@@ -209,6 +215,7 @@ public class ToolCallingExecutor {
         Set<String> executedToolCalls =
                 new HashSet<>();
         AttachmentSearchFailures searchFailures = new AttachmentSearchFailures();
+        boolean successfulToolResult = false;
         String originalQuestion = request.getMessages() == null ? "" : request.getMessages().stream()
                 .filter(m -> "user".equalsIgnoreCase(m.getRole())).reduce((first, second) -> second)
                 .map(m -> m.getContent()).orElse("");
@@ -567,6 +574,11 @@ public class ToolCallingExecutor {
                     .map(call -> searchFailures.previous(call, toolExecutionContext)).toList();
             if (!cachedFailures.isEmpty() && cachedFailures.stream().allMatch(Objects::nonNull)) {
                 request.suppressMemoryExtraction();
+                if (!response.completedNormally()) request.suppressAutoTitle();
+                if (successfulToolResult) {
+                    return executeFinalResponse(emitter, request, createFinalRequest(currentRequest, attachmentSourceGroundings),
+                            videoResults, safeSources);
+                }
                 String reason = cachedFailures.stream().map(ToolResult::content).filter(Objects::nonNull)
                         .distinct().collect(Collectors.joining("\n"));
                 // The original search already failed; another model round cannot resolve identical conditions.
@@ -766,6 +778,7 @@ public class ToolCallingExecutor {
                     toolResults = List.copyOf(mergedResults);
                 }
             }
+            successfulToolResult |= toolResults.stream().anyMatch(result -> result != null && result.success());
             for (int i = 0; i < Math.min(response.toolCalls().size(), toolResults.size()); i++) {
                 searchFailures.record(response.toolCalls().get(i), toolExecutionContext, toolResults.get(i));
             }

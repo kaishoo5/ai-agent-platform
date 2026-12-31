@@ -78,6 +78,7 @@ class ProjectMemoryModelContextTest {
         verify(processor).execute(argThat(calls -> calls.size()==1 && "project_memory_save".equals(calls.getFirst().name())),
                 argThat(ctx -> ctx.memorySnapshot()!=null && ctx.memorySnapshot().projectId().equals("project")));
         verify(persistence).saveAssistantMessage(eq("room"),eq("프로젝트 기억에 저장했습니다."),isNull(),isNull());
-        verifyNoInteractions(provider,global,titles);
+        verifyNoInteractions(provider,global);
+        verify(titles).afterReply(request, "프로젝트 기억에 저장했습니다.");
     }
 }

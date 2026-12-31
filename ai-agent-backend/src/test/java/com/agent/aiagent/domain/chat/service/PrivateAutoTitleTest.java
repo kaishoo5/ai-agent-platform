@@ -90,6 +90,15 @@ class PrivateAutoTitleTest {
     }
 
     @Test
+    void explicitMemorySaveReceivesGenericTitleWithoutExposingTheFact() {
+        admitted("gemini:fixture", true);
+        titles.afterReply(request("프로젝트 코드명은 SECRET_ORCA라고 기억해줘.", true, true), "SECRET_ORCA 기억에 저장했습니다.");
+        tasks.getFirst().run();
+        verifyNoInteractions(provider);
+        verify(rooms).finishAutoTitle("room", "프로젝트 기억 저장");
+    }
+
+    @Test
     void sensitiveQuestionDoesNotReachProviderOrBecomeTitle() {
         admitted("ollama:fixture", true);
         titles.afterReply(request("API Key=secret-example", false, true), "비밀");

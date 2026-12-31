@@ -35,7 +35,7 @@ public class ChatAutoTitleService {
     private final Set<String> scheduledRooms = ConcurrentHashMap.newKeySet();
 
     private record ReplySnapshot(String roomId, String question, String answer, String projectId,
-                                 boolean questionOnly, boolean sensitive, boolean rag, boolean memory,
+                                 boolean questionOnly, boolean sensitive, boolean explicitMemorySave, boolean rag, boolean memory,
                                  boolean ragConsent, boolean memoryConsent) {}
 
     public ChatAutoTitleService(ChatRoomRepository rooms,
@@ -82,11 +82,13 @@ public class ChatAutoTitleService {
                 : memorySnapshot == null ? null : memorySnapshot.projectId();
         boolean privateContext = projectId != null || request.usedProjectRag() || request.usedProjectMemory();
         boolean questionOnly = privateContext || request.isToolUsed();
-        boolean sensitive = (privateContext && projectId == null) || ProjectMemoryService.sensitive(question) || ProjectMemoryIntent.explicitSave(question)
+        boolean explicitMemoryRequest = ProjectMemoryIntent.explicitSave(question);
+        boolean explicitMemorySave = privateContext && explicitMemoryRequest;
+        boolean sensitive = (privateContext && projectId == null) || ProjectMemoryService.sensitive(question) || explicitMemoryRequest
                 || question.contains("```");
         // Never capture project/tool-derived answers in the asynchronous title task at all.
         ReplySnapshot snapshot = new ReplySnapshot(roomId, sensitive ? "" : limit(question, 800),
-                questionOnly || sensitive ? "" : limit(answer, 1600), projectId, questionOnly, sensitive,
+                questionOnly || sensitive ? "" : limit(answer, 1600), projectId, questionOnly, sensitive, explicitMemorySave,
                 request.usedProjectRag(), request.usedProjectMemory(), request.isProjectRagConsent(),
                 memorySnapshot != null && memorySnapshot.consent());
         try {
@@ -111,7 +113,8 @@ public class ChatAutoTitleService {
             if (rooms.claimAutoTitle(roomId) != 1) {
                 return;
             }
-            String fallback = snapshot.sensitive() ? "대화 요약" : clean(question);
+            String fallback = snapshot.explicitMemorySave() ? "프로젝트 기억 저장"
+                    : snapshot.sensitive() ? "대화 요약" : clean(question);
             if (fallback.isBlank()) {
                 fallback = "새 채팅";
             }
