@@ -10,9 +10,9 @@ import java.util.regex.Pattern;
 
 /** Protect local workspace paths and model-facing source content independently of Tool routing. */
 public final class LocalFileSafety {
-    private static final Set<String> PRIVATE_DIRS = Set.of(".git", ".ssh", ".aws", ".gnupg", ".kube", ".secrets", "secrets");
-    private static final Pattern CONFIG = Pattern.compile("(?i)(?:\\.env(?:\\..*)?|application(?:-[^/]+)?\\.(?:properties|ya?ml)|credentials(?:\\..*)?|secrets?\\.(?:json|properties|ya?ml|txt)|.*(?:private[-_]?key|credentials)[^/]*\\.(?:json|txt|properties|ya?ml))");
-    private static final Pattern KEY_FILE = Pattern.compile("(?i)(?:.*\\.(?:pem|key|p12|pfx|jks|keystore|crt|cer|der|ppk)|id_(?:rsa|ed25519|ecdsa)(?:\\.pub)?)");
+    private static final Set<String> PRIVATE_DIRS = Set.of(".git", ".ssh", ".aws", ".gnupg", ".kube", ".secrets", ".docker", "secrets");
+    private static final Pattern CONFIG = Pattern.compile("(?i)(?:\\.env(?:\\..*)?|application(?:-[^/]+)?\\.(?:properties|ya?ml)|\\.npmrc|\\.netrc|\\.pypirc|\\.git-credentials|gradle\\.properties|settings\\.xml|credentials(?:\\..*)?|secrets?\\.(?:json|properties|ya?ml|txt)|.*(?:private[-_]?key|credentials)[^/]*\\.(?:json|txt|properties|ya?ml))");
+    private static final Pattern KEY_FILE = Pattern.compile("(?i)(?:.*\\.(?:pem|key|p12|pfx|jks|keystore|crt|cer|der|ppk|pkcs12|kdbx)|id_(?:rsa|ed25519|ecdsa)(?:\\.pub)?)");
     private static final Pattern SECRET_LITERAL = Pattern.compile(
             "(?im)(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9]{12,}|github_pat_[a-z0-9_]{12,}|sk-[a-z0-9]{12,}|eyJ[a-zA-Z0-9_-]{10,}\\.[a-zA-Z0-9_-]+\\."
                     + "|\\b(?:password|passwd|secret|api[_. -]?key|access[_. -]?token|refresh[_. -]?token|client[_. -]?secret|db[_. -]?password)\\b[\"']?\\s*[:=]\\s*[\"'](?!\\$\\{|\\[REDACTED\\])[^\"'\\r\\n]{2,}[\"']"
@@ -57,6 +57,24 @@ public final class LocalFileSafety {
         } catch (IOException | RuntimeException ex) {
             return false;
         }
+    }
+
+    public static boolean sensitiveSourcePath(String value) {
+        try {
+            return value == null || value.isBlank() || sensitiveName(Path.of(value.replace('\\', '/')));
+        } catch (RuntimeException ex) {
+            return true;
+        }
+    }
+
+    public static boolean safeIndexedSource(String content) {
+        if (content == null) return false;
+        for (String line : content.lines().limit(6).toList()) {
+            if (line.strip().startsWith("SOURCE_PATH:")) {
+                return !sensitiveSourcePath(line.strip().substring("SOURCE_PATH:".length()).strip()) && !containsSecret(content);
+            }
+        }
+        return true; // ordinary document chunks are governed by their existing RAG consent policy
     }
 
     public static boolean containsSecret(String content) {

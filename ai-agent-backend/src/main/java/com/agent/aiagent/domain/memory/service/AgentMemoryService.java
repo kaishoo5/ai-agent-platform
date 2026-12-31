@@ -104,8 +104,8 @@ public class AgentMemoryService {
                         .toList();
 
         log.info(
-                "Agent Memory 검색 완료. memoryCount={}, selectedCount={}, topK={}",
-                memories.size(),
+                "Agent Memory 검색 완료. roomId={}, memoryCount={}, selectedCount={}, topK={}",
+                com.agent.aiagent.domain.usage.UsageContext.current().roomId(), memories.size(),
                 selectedMemories.size(),
                 topK
         );

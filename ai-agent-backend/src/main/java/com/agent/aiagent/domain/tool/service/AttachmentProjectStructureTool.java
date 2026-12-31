@@ -167,7 +167,7 @@ public class AttachmentProjectStructureTool implements AgentTool {
                                         '/'
                                 );
 
-                if (!sourcePath.isBlank()) {
+                if (!com.agent.aiagent.infra.filesystem.LocalFileSafety.sensitiveSourcePath(sourcePath)) {
                     sourcePaths.add(
                             sourcePath
                     );

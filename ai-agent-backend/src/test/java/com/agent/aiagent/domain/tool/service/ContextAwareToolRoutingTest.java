@@ -275,6 +275,18 @@ class ContextAwareToolRoutingTest {
     }
 
     @Test
+    void sensitiveIndexedZipChunksAndKnownCredentialFilesAreNotReturned() {
+        assertThat(com.agent.aiagent.infra.filesystem.LocalFileSafety.safeIndexedSource(
+                "SOURCE_PATH: src/main/resources/application-prod.yml\npassword: PRIVATE_FIXTURE")).isFalse();
+        assertThat(com.agent.aiagent.infra.filesystem.LocalFileSafety.safeIndexedSource(
+                "SOURCE_PATH: src/Example.java\nString password = \"SECRET_LITERAL_FIXTURE\";")).isFalse();
+        assertThat(com.agent.aiagent.infra.filesystem.LocalFileSafety.safeIndexedSource(
+                "SOURCE_PATH: src/Example.java\nclass Example {}")).isTrue();
+        assertThat(com.agent.aiagent.infra.filesystem.LocalFileSafety.sensitiveSourcePath(".npmrc")).isTrue();
+        assertThat(com.agent.aiagent.infra.filesystem.LocalFileSafety.sensitiveSourcePath("config\\private.key")).isTrue();
+    }
+
+    @Test
     void explicitlyNamedConfigReturnsOnlyRedactedStructure() {
         var r = request("로컬 application.properties 파일 읽어줘.", false);
         route(r);

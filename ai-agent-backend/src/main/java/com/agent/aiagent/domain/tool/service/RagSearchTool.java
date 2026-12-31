@@ -255,6 +255,10 @@ public class RagSearchTool implements AgentTool {
                             TOP_K
                     );
 
+            if (context.routingPolicy() != null && context.routingPolicy().sourceAnalysis()) {
+                retrievedChunks = retrievedChunks.stream().filter(chunk ->
+                        com.agent.aiagent.infra.filesystem.LocalFileSafety.safeIndexedSource(chunk.chunk().getContent())).toList();
+            }
             if (retrievedChunks.isEmpty()) {
                 return ToolResult.failure(NO_SEARCH_RESULTS,
                         "첨부파일에서 관련 내용을 찾지 못했습니다."

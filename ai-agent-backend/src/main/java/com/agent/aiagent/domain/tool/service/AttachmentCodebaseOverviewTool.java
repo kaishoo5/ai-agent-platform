@@ -348,7 +348,7 @@ public class AttachmentCodebaseOverviewTool implements AgentTool {
                             chunk.getContent()
                     );
 
-            if (sourcePath == null) {
+            if (sourcePath == null || !com.agent.aiagent.infra.filesystem.LocalFileSafety.safeIndexedSource(chunk.getContent())) {
                 continue;
             }
 

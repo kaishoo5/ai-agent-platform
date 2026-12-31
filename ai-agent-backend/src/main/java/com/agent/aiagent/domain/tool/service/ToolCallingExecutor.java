@@ -489,6 +489,15 @@ public class ToolCallingExecutor {
                 }
 
 
+                if (routing != null && sourceAnalysis && groundingReminderSent
+                        && shouldContinueAttachmentSourceGrounding(successfulToolNames, attachmentSourceGroundings)
+                        && !originalQuestion.matches("(?is).*(프로젝트 구조|디렉터리 구조|개요|overview|directory structure).*")) {
+                    request.suppressMemoryExtraction();
+                    return chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                            "첨부 프로젝트 구조는 확인했지만 실제 구현 소스를 확보하지 못했습니다. 확인할 파일이나 클래스명을 지정해 주세요.",
+                            videoResults, safeSources);
+                }
+
                 if (
                         isIncompleteFinalContent(
                                 content,

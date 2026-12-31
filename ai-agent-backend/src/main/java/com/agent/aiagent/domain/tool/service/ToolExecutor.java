@@ -100,7 +100,7 @@ public class ToolExecutor {
         }
         if (routing != null && "attachment_read_source".equals(toolName)) {
             try {
-                if (LocalFileSafety.sensitiveName(Path.of(java.util.Objects.toString(arguments.get("sourcePath"), "")))) {
+                if (LocalFileSafety.sensitiveSourcePath(java.util.Objects.toString(arguments.get("sourcePath"), ""))) {
                     return blocked(toolName, context, "SENSITIVE_ATTACHMENT_SOURCE");
                 }
             } catch (RuntimeException ex) {
@@ -120,7 +120,7 @@ public class ToolExecutor {
                                     context
                             );
 
-            if (result != null && (local || "attachment_read_source".equals(toolName))
+            if (result != null && (local || ContextToolPolicy.SOURCE_TOOLS.contains(toolName))
                     && LocalFileSafety.containsSecret(result.content())) {
                 result = ToolResult.failure("민감 자격증명 또는 설정 원문은 모델에 전달할 수 없습니다.");
             }
