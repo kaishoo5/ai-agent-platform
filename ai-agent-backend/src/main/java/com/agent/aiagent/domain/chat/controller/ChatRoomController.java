@@ -2,6 +2,7 @@ package com.agent.aiagent.domain.chat.controller;
 
 import com.agent.aiagent.domain.chat.dto.*;
 import com.agent.aiagent.domain.chat.service.ChatRoomService;
+import com.agent.aiagent.settings.service.ChatPersonaService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -14,6 +15,15 @@ import java.util.List;
 public class ChatRoomController {
 
     private final ChatRoomService chatRoomService;
+    private final ChatPersonaService chatPersonaService;
+
+    @PatchMapping("/{roomId}/persona")
+    public ChatRoomResponse updatePersona(@PathVariable String roomId, @RequestBody PersonaRequest request) {
+        return chatPersonaService.assign(roomId, request.personaId());
+    }
+
+    public record PersonaRequest(String personaId) {
+    }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)

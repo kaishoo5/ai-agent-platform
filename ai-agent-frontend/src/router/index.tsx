@@ -4,6 +4,7 @@ import MainLayout from "../layouts/MainLayout";
 import ChatPage from "../pages/Chat/ChatPage";
 import LoginPage from "../pages/Login/LoginPage";
 import SettingsPage from "../pages/Settings/SettingsPage";
+import ChatPersonasPage from "../pages/Settings/ChatPersonasPage";
 import PromptTemplatesPage from "../pages/Settings/PromptTemplatesPage";
 import RagSearchInspectorPage from "../pages/Settings/RagSearchInspectorPage";
 import NotFoundPage from "../pages/NotFound/NotFoundPage";
@@ -20,6 +21,10 @@ const router = createBrowserRouter([
             {
                 path: "settings",
                 element: <SettingsPage />,
+            },
+            {
+                path: "settings/chat-personas",
+                element: <ChatPersonasPage />,
             },
             {
                 path: "settings/prompt-templates",

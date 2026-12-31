@@ -40,8 +40,8 @@ public class GeminiChatModelProvider implements ChatModelProvider {
         validateRequest(request);
 
         JsonNode response = request.maxOutputTokens() == null
-                ? geminiClient.generateContent(request.messages(), request.tools(), resolveSelectedModel(request))
-                : geminiClient.generateBriefContent(request.messages(), resolveSelectedModel(request), request.maxOutputTokens());
+                ? geminiClient.generateContent(request.messagesForProvider(), request.tools(), resolveSelectedModel(request))
+                : geminiClient.generateBriefContent(request.messagesForProvider(), resolveSelectedModel(request), request.maxOutputTokens());
 
         JsonNode candidates =
                 response.path("candidates");
@@ -125,7 +125,7 @@ public class GeminiChatModelProvider implements ChatModelProvider {
             validateRequest(request);
 
             return geminiClient.streamGenerateContent(
-                            request.messages(),
+                            request.messagesForProvider(),
                             request.tools(),
                             resolveSelectedModel(request)
                     )

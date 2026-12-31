@@ -10,7 +10,8 @@ public record ChatRoomResponse(
         boolean pinned,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        String titleState
+        String titleState,
+        String personaId
 ) {
 
     public static ChatRoomResponse from(ChatRoom chatRoom) {
@@ -20,7 +21,8 @@ public record ChatRoomResponse(
                 chatRoom.isPinned(),
                 chatRoom.getCreatedAt(),
                 chatRoom.getUpdatedAt(),
-                chatRoom.getTitleState()
+                chatRoom.getTitleState(),
+                chatRoom.getPersonaId()
         );
     }
 }

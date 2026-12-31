@@ -31,7 +31,7 @@ public class OllamaChatModelProvider
             ChatModelRequest request
     ) {
         String model = resolveModel(request.modelType());
-        List<OllamaChatMessage> messages = toOllamaMessages(request.messages());
+        List<OllamaChatMessage> messages = toOllamaMessages(request.messagesForProvider());
         OllamaChatResponse response =
                 request.maxOutputTokens() != null
                         ? ollamaClient.chatBrief(model, messages, request.maxOutputTokens())
@@ -80,7 +80,7 @@ public class OllamaChatModelProvider
                                 request.modelType()
                         ),
                         toOllamaMessages(
-                                request.messages()
+                                request.messagesForProvider()
                         ),
                         toOllamaTools(
                                 request.tools()

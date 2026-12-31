@@ -263,6 +263,7 @@ function ChatInput() {
         (state) => state.setActiveRoom,
     );
 
+    const personaUpdatingRoomId = useChatStore((state) => state.personaUpdatingRoomId);
     const isGenerating = useChatStore(
         (state) => state.isGenerating,
     );
@@ -879,6 +880,7 @@ function ChatInput() {
 
         if (
             !trimmedInput
+            || (personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
             || isGenerating
             || playbackUploadingRef.current
         ) {
@@ -1554,6 +1556,7 @@ function ChatInput() {
                                     className="composer-send-button"
                                     disabled={
                                         !input.trim()
+                                        || (personaUpdatingRoomId !== null && personaUpdatingRoomId === activeRoomId)
                                         || isPlaybackUploading
                                     }
                                     onClick={() => {

@@ -11,6 +11,7 @@ import {
     updateChatRoomPinned,
     updateChatRoomTitle,
 } from "../api/chatApi";
+import {assignChatPersona} from "../api/chatPersonaApi";
 import type {ChatFile, ChatMessage, ChatRoom, ChatSearchHit, ChatSource, VideoSummaryResult,} from "../types/chat";
 
 const ACTIVE_ROOM_STORAGE_KEY =
@@ -29,6 +30,8 @@ export interface ExecutionStep {
 }
 
 const titleRefreshes = new Set<string>();
+let personaRevision = 0;
+const personaRevisions = new Map<string, number>();
 const titlePending = (room: ChatRoom | undefined) =>
     room?.titleState === "ELIGIBLE" || room?.titleState === "RUNNING";
 
@@ -56,6 +59,8 @@ interface ChatStore {
     isInitialized: boolean;
 
     isGenerating: boolean;
+    personaUpdatingRoomId: string | null;
+    updateRoomPersona: (roomId: string, personaId: string | null) => Promise<void>;
 
     generatingRoomId: string | null;
 
@@ -231,6 +236,7 @@ export const useChatStore = create<ChatStore>((
     isInitialized: false,
 
     isGenerating: false,
+    personaUpdatingRoomId: null,
 
     generatingRoomId: null,
 
@@ -445,6 +451,7 @@ export const useChatStore = create<ChatStore>((
     },
 
     refreshRooms: async () => {
+        const revision = personaRevision;
         try {
             const roomResponses = await getChatRooms();
 
@@ -460,6 +467,8 @@ export const useChatStore = create<ChatStore>((
                             && (roomResponse.titleState === "ELIGIBLE" || roomResponse.titleState === "RUNNING")
                             ? {title: existingRoom.title, titleState: existingRoom.titleState}
                             : {}),
+                        ...(existingRoom && (personaRevisions.get(existingRoom.id) ?? 0) > revision
+                            ? {personaId: existingRoom.personaId} : {}),
                         messages: existingRoom?.messages ?? [],
                         files: existingRoom?.files ?? [],
                     };
@@ -835,6 +844,25 @@ export const useChatStore = create<ChatStore>((
                 };
             }),
         }));
+    },
+
+    updateRoomPersona: async (roomId, personaId) => {
+        const state = get();
+        if (state.personaUpdatingRoomId || (state.isGenerating && state.generatingRoomId === roomId)) {
+            throw new Error("현재 역할을 변경할 수 없습니다.");
+        }
+        set({personaUpdatingRoomId: roomId});
+        try {
+            const response = await assignChatPersona(roomId, personaId);
+            personaRevisions.set(roomId, ++personaRevision);
+            set(current => ({
+                rooms: current.rooms.map(room => room.id === roomId
+                    ? {...room, personaId: response.personaId ?? null}
+                    : room),
+            }));
+        } finally {
+            set({personaUpdatingRoomId: null});
+        }
     },
 
     updateRoomTitle: async (

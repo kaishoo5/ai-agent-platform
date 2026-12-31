@@ -1451,13 +1451,7 @@ public class ToolCallingExecutor {
                 )
         );
 
-        return new ChatModelRequest(
-                currentRequest.modelType(),
-                List.copyOf(
-                        messages
-                ),
-                currentRequest.tools()
-        );
+        return currentRequest.withMessagesAndTools(List.copyOf(messages), currentRequest.tools());
     }
 
     /**
@@ -1682,13 +1676,7 @@ public class ToolCallingExecutor {
                 )
         );
 
-        return new ChatModelRequest(
-                finalRequest.modelType(),
-                List.copyOf(
-                        messages
-                ),
-                List.of()
-        );
+        return finalRequest.withMessagesAndTools(List.copyOf(messages), List.of());
     }
 
 
@@ -1873,13 +1861,7 @@ public class ToolCallingExecutor {
                 )
         );
 
-        return new ChatModelRequest(
-                currentRequest.modelType(),
-                List.copyOf(
-                        messages
-                ),
-                currentRequest.tools()
-        );
+        return currentRequest.withMessagesAndTools(List.copyOf(messages), currentRequest.tools());
     }
 
     private String summarizeContentForLog(
@@ -1982,13 +1964,7 @@ public class ToolCallingExecutor {
                 )
         );
 
-        return new ChatModelRequest(
-                currentRequest.modelType(),
-                List.copyOf(
-                        messages
-                ),
-                currentRequest.tools()
-        );
+        return currentRequest.withMessagesAndTools(List.copyOf(messages), currentRequest.tools());
     }
 
     /**
@@ -2442,13 +2418,7 @@ public class ToolCallingExecutor {
                     )
             );
 
-            return new ChatModelRequest(
-                    currentRequest.modelType(),
-                    List.copyOf(
-                            messages
-                    ),
-                    List.of()
-            );
+            return currentRequest.withMessagesAndTools(List.copyOf(messages), List.of());
         }
 
         /*
@@ -2543,13 +2513,7 @@ public class ToolCallingExecutor {
                 )
         );
 
-        return new ChatModelRequest(
-                currentRequest.modelType(),
-                List.copyOf(
-                        messages
-                ),
-                List.of()
-        );
+        return currentRequest.withMessagesAndTools(List.copyOf(messages), List.of());
     }
 
     private String findOriginalUserQuestion(
@@ -2697,13 +2661,7 @@ public class ToolCallingExecutor {
                 )
         );
 
-        return new ChatModelRequest(
-                currentRequest.modelType(),
-                List.copyOf(
-                        messages
-                ),
-                currentRequest.tools()
-        );
+        return currentRequest.withMessagesAndTools(List.copyOf(messages), currentRequest.tools());
     }
 
     /**
@@ -2784,13 +2742,7 @@ public class ToolCallingExecutor {
                 )
         );
 
-        return new ChatModelRequest(
-                currentRequest.modelType(),
-                List.copyOf(
-                        messages
-                ),
-                currentRequest.tools()
-        );
+        return currentRequest.withMessagesAndTools(List.copyOf(messages), currentRequest.tools());
     }
 
 
@@ -3661,12 +3613,6 @@ public class ToolCallingExecutor {
                 )
         );
 
-        return new ChatModelRequest(
-                currentRequest.modelType(),
-                List.copyOf(
-                        messages
-                ),
-                currentRequest.tools()
-        );
+        return currentRequest.withMessagesAndTools(List.copyOf(messages), currentRequest.tools());
     }
 }

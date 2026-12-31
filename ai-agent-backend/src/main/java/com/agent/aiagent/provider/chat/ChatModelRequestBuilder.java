@@ -354,11 +354,7 @@ public class ChatModelRequestBuilder {
                         attachmentCodebaseOverviewExecuted
                 );
 
-        return new ChatModelRequest(
-                request.modelType(),
-                messages,
-                tools
-        );
+        return request.withMessagesAndTools(messages, tools);
     }
 
     /**

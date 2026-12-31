@@ -3,6 +3,7 @@ package com.agent.aiagent.domain.chat.service;
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
 import com.agent.aiagent.domain.chat.model.ChatExecutionContext;
 import com.agent.aiagent.domain.tool.service.ToolCallingExecutor;
+import com.agent.aiagent.settings.service.ChatPersonaService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
@@ -27,6 +28,7 @@ public class ChatOrchestrator {
     private final ChatStreamingExecutor chatStreamingExecutor;
     private final ObjectMapper objectMapper;
     private final Executor chatExecutor;
+    private final ChatPersonaService chatPersonaService;
 
     public ChatOrchestrator(
             ConversationSummaryService conversationSummaryService,
@@ -35,7 +37,8 @@ public class ChatOrchestrator {
             ToolCallingExecutor toolCallingExecutor,
             ChatStreamingExecutor chatStreamingExecutor,
             ObjectMapper objectMapper,
-            @Qualifier("chatExecutor") Executor chatExecutor
+            @Qualifier("chatExecutor") Executor chatExecutor,
+            ChatPersonaService chatPersonaService
     ) {
         this.conversationSummaryService =
                 conversationSummaryService;
@@ -57,34 +60,46 @@ public class ChatOrchestrator {
 
         this.chatExecutor =
                 chatExecutor;
+        this.chatPersonaService = chatPersonaService;
     }
 
     public SseEmitter stream(
             ChatRequest request
     ) {
-        SseEmitter emitter =
-                chatStreamingExecutor.createEmitter();
+        ChatPersonaService.Lease lease = chatPersonaService.begin(request.getRoomId());
+        SseEmitter emitter;
+        try {
+            emitter = chatStreamingExecutor.createEmitter();
+        } catch (RuntimeException exception) {
+            lease.close();
+            throw exception;
+        }
 
         SseHeartbeat heartbeat =
                 SseHeartbeat.start(emitter, request.getRoomId());
 
-        emitter.onCompletion(heartbeat::stop);
-        emitter.onTimeout(heartbeat::stop);
-        emitter.onError(error -> heartbeat.stop());
+        Runnable cleanup = () -> {
+            heartbeat.stop();
+            lease.close();
+        };
+        emitter.onCompletion(cleanup);
+        emitter.onTimeout(cleanup);
+        emitter.onError(error -> cleanup.run());
 
-        chatExecutor.execute(() ->
-                execute(
-                        emitter,
-                        request
-                )
-        );
+        try {
+            chatExecutor.execute(() -> execute(emitter, request, lease));
+        } catch (RuntimeException exception) {
+            cleanup.run();
+            throw exception;
+        }
 
         return emitter;
     }
 
     private void execute(
             SseEmitter emitter,
-            ChatRequest request
+            ChatRequest request,
+            ChatPersonaService.Lease lease
     ) {
         String roomId =
                 request.getRoomId();
@@ -143,13 +158,14 @@ public class ChatOrchestrator {
             toolCallingExecutor.execute(
                     emitter,
                     request,
-                    executionContext.modelRequest(),
+                    executionContext.modelRequest().withPersonaInstructions(lease.instructions()),
                     executionContext.sources(),
                     executionContext.documentFileIds(),
                     progressReporter,
                     executionContext.videoRequestPolicy()
             );
         } catch (Exception exception) {
+            lease.close();
             log.error(
                     "채팅 실행 중 오류가 발생했습니다. roomId={}",
                     roomId,
