@@ -180,11 +180,22 @@ public class ChatOrchestrator {
                         lease.modelId(executionContext.modelRequest().modelType())));
             }
             com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
-            if (routing != null && routing.memoryOnly() && routing.projectRecall(lease.projectId())
-                    && !request.hasProjectMemorySelection()) {
-                request.suppressMemoryExtraction();
-                returnCompletedMemoryNotice(emitter, request, lease.projectId());
-                return;
+            var modelRequest = executionContext.modelRequest().withProjectInstructions(lease.projectInstructions())
+                    .withPersonaInstructions(lease.instructions())
+                    .withSelectedModelId(lease.modelId(executionContext.modelRequest().modelType()));
+            if (routing != null && routing.memoryOnly() && routing.projectRecall(lease.projectId())) {
+                // Project recall never grants search capabilities. Missing project Memory alone
+                // does not mean the existing, already-authorized context contains no evidence.
+                routing.setAllowed(java.util.Set.of());
+                modelRequest = modelRequest.withMessagesAndTools(modelRequest.messages(), java.util.List.of());
+                if (lease.projectId() == null || !request.hasProjectMemorySelection()) {
+                    request.suppressMemoryExtraction();
+                    if (lease.projectId() == null
+                            || !com.agent.aiagent.domain.memory.service.ProjectMemoryPrompt.hasOtherAllowedContext(modelRequest)) {
+                        returnCompletedMemoryNotice(emitter, request, lease.projectId());
+                        return;
+                    }
+                }
             }
 
             progressReporter.completed(
@@ -202,9 +213,7 @@ public class ChatOrchestrator {
             toolCallingExecutor.execute(
                     emitter,
                     request,
-                    executionContext.modelRequest().withProjectInstructions(lease.projectInstructions())
-                            .withPersonaInstructions(lease.instructions())
-                            .withSelectedModelId(lease.modelId(executionContext.modelRequest().modelType())),
+                    modelRequest,
                     executionContext.sources(),
                     executionContext.documentFileIds(),
                     progressReporter,

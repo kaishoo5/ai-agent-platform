@@ -30,6 +30,16 @@ public final class ContextToolPolicy {
     private static final Pattern RECALL = Pattern.compile("(?iu)(뭐였|무엇이었|어떻게.{0,10}(?:했지|하기로)|어떤.{0,10}했지|기억|정했|결정했|지난번|이전에|다음 개발|what was|remember|previously)");
     private static final Pattern PROJECT = Pattern.compile("(?iu)(우리\\s*프로젝트|이\\s*프로젝트|현재\\s*프로젝트|프로젝트|our project|this project)");
     private static final Pattern EXTERNAL = Pattern.compile("(?iu)(?:웹\\s*검색|인터넷(?:에서|으로)?\\s*(?:검색|찾아|조회)|공식\\s*(?:문서|사이트|홈페이지|릴리스)|(?:오늘|내일|현재|이번 주|서울|날씨).{0,20}(?:날씨|뉴스|기온|환율|주가)|(?:최신|최근).{0,35}(?:버전|릴리스|뉴스|정보|검색|업데이트)|(?:날씨|뉴스|환율|주가).{0,20}(?:알려|검색|확인|오늘)|web search|search (?:the )?(?:web|internet)|official (?:docs|documentation)|latest.{0,35}(?:version|release|news)|weather|today.s news)");
+    // Explicit opt-outs take precedence over freshness/public-information keywords.
+    private static final Pattern WEB_NEGATION = Pattern.compile(
+            "(?iu)(?:(?:웹|인터넷|외부|온라인)(?:에서|으로|을|를|의)?\\s*(?:검색|조회|찾아보)?\\s*(?:을|를|은|는)?\\s*(?:하지\\s*(?:말|마|않)|않고|말고|없이|대신|금지|필요\\s*없)|"
+                    + "(?:웹|인터넷|외부|온라인)(?:에서|으로)?\\s*검색\\s*(?:안\\s*해|안\\s*하고|생략)|"
+                    + "\\b(?:do\\s+not|don['’]t|never)\\s+(?:search|browse|look\\s+up|use)\\s+(?:the\\s+)?(?:web|internet|online|external)|"
+                    + "\\b(?:without|no|instead\\s+of)\\s+(?:(?:searching|browsing)\\s+(?:the\\s+)?(?:web|internet)|(?:web|internet|online|external)\\s+(?:search|browsing)))");
+    private static final Pattern EXPLICIT_WEB_REQUEST = Pattern.compile(
+            "(?iu)(?:웹\\s*검색\\s*(?:해|해줘|해주세요|부탁|하라)|인터넷(?:에서|으로)?[^.!?;\\n]{0,100}(?:검색|찾아|조회)|"
+                    + "(?:외부|온라인)\\s*검색\\s*(?:해|부탁)|\\b(?:search|browse)\\s+(?:the\\s+)?(?:web|internet))");
+    private static final Pattern ABSOLUTE_WEB_NEGATION = Pattern.compile("(?iu)(절대|어떤 경우에도|무조건|전혀|\\bnever\\b|under no circumstances)");
     private static final Pattern EXTERNAL_FORBIDDEN = Pattern.compile("(?iu)(?:\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b|\\b[\\w.-]+\\.(?:local|internal|lan|corp)\\b|api[ _-]?key|password|비밀번호|인증정보|access[ _-]?token|개인키|private key|내부\\s*서버|운영\\s*서버|프로젝트\\s*코드명|승인\\s*번호)");
     private static final Pattern CLAUSES = Pattern.compile("(?:[!?;\\n]+|(?<!\\d)\\.\\s+|\\s+(?:그리고|또한|별도로|추가로|그 다음|and also|then)\\s+|(?<=알려주고|찾아주고|확인하고|검색하고|찾고|계산하고)\\s+)");
     private static final Pattern VIDEO = Pattern.compile("(?iu)(영상|동영상|쇼츠|자막|드라마|gif|비디오|video|shorts|subtitle)");
@@ -82,6 +92,8 @@ public final class ContextToolPolicy {
                 .reduce((first, last) -> last).map(m -> m.getContent()).orElse("");
         boolean memory = false, projectFile = false, roomFile = false, source = false, local = false, write = false;
         boolean video = false, calculator = false, time = false, excel = false;
+        boolean webOptOut = WEB_NEGATION.matcher(question).find();
+        boolean absoluteWebOptOut = webOptOut && ABSOLUTE_WEB_NEGATION.matcher(question).find();
         List<String> external = new ArrayList<>();
         List<String> memoryParts = new ArrayList<>();
         for (String raw : independentClauses(question)) {
@@ -91,7 +103,12 @@ public final class ContextToolPolicy {
             boolean rf = ROOM_FILE.matcher(clause).find() && (!pf || clause.matches("(?is).*(채팅방\\s*첨부|채팅방\\s*파일|첨부파일과|첨부파일도|첨부 파일도).*"));
             boolean src = SOURCE.matcher(clause).find() && ACTION.matcher(clause).find();
             boolean localTarget = LOCAL_TARGET.matcher(clause).find();
+            boolean negatedWeb = WEB_NEGATION.matcher(clause).find();
             boolean externalRequest = EXTERNAL.matcher(clause).find();
+            // A separately stated explicit public search may coexist with an opt-out for
+            // another clause. Implicit freshness/weather cues cannot override an opt-out.
+            boolean publicSearchAllowed = externalRequest && !negatedWeb && !absoluteWebOptOut
+                    && (!webOptOut || EXPLICIT_WEB_REQUEST.matcher(clause).find());
             boolean instructionQuestion = clause.matches("(?is).*(방법|사용법|how to|어떻게.{0,15}(?:할 수|하나요)).*");
             boolean internal = INTERNAL.matcher(clause).find()
                     || (PROJECT.matcher(clause).find() && !instructionQuestion
@@ -115,13 +132,14 @@ public final class ContextToolPolicy {
             calculator |= CALCULATE.matcher(clause).find() && !recall;
             time |= TIME.matcher(clause).find() && !recall;
             excel |= EXCEL.matcher(clause).find() && !recall;
-            if (externalRequest && !internal && !pf && !rf && !explicitLocal && !clause.matches("(?is).*(우리|현재|내|이)\\s*프로젝트.*|.*(?:our|my|this) project.*")
+            if (publicSearchAllowed && !internal && !pf && !rf && !explicitLocal && !clause.matches("(?is).*(우리|현재|내|이)\\s*프로젝트.*|.*(?:our|my|this) project.*")
                     && !EXTERNAL_FORBIDDEN.matcher(clause).find() && !ProjectMemoryService.sensitive(clause)) {
                 external.add(clause);
             }
         }
         // Actual attachments support ordinary analysis, but not unsolicited access for a recall/web-only request.
         boolean attachmentAnalysis = hasFiles && !memory && external.isEmpty() && !local && !projectFile
+                && (!webOptOut || (request.getFileIds() != null && !request.getFileIds().isEmpty()))
                 && !ProjectRagAccess.explicitlyNotRetrieval(question)
                 && ((request.getFileIds() != null && !request.getFileIds().isEmpty())
                     || ACTION.matcher(question).find() || VIDEO.matcher(question).find()

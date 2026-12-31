@@ -152,7 +152,7 @@ class ContextAwareToolRoutingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"오늘 서울 날씨 알려줘.", "최신 Java 버전 검색해줘.", "Spring Boot 공식 문서 찾아줘.",
-            "오늘 뉴스 알려줘.", "인터넷에서 검색해줘."})
+            "오늘 뉴스 알려줘.", "인터넷에서 검색해줘.", "최신 Java 버전 웹 검색해줘", "인터넷에서 Spring Boot 공식 문서 찾아줘"})
     void publicWebRequestAdvertisesAndExecutesOnlyWeb(String question) {
         var r = request(question, true);
         var c = route(r);
@@ -162,6 +162,45 @@ class ContextAwareToolRoutingTest {
         verify(web).execute(argThat(args -> question.equals(args.get("query"))), any(ToolExecutionContext.class));
         verify(provider).chatOnce(any());
         verify(provider).chat(any());
+        verify(localRead, never()).execute(anyMap(), any(ToolExecutionContext.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"웹 검색하지 말고 알려줘", "인터넷에서 검색하지 마", "외부 검색 없이 답변해줘",
+            "웹 검색 대신 네가 아는 내용으로 알려줘", "최신 Java 버전 웹 검색하지 말고 설명해줘",
+            "Don't search the web", "Do not search the internet", "웹 검색하지말고 설명해줘",
+            "웹 검색하지 말고 설명해줘. 오늘 서울 날씨 알려줘",
+            "절대 웹 검색하지 마. 그리고 오늘 서울 날씨 웹 검색해줘"})
+    void explicitWebOptOutPreventsAdvertisementAndExecutionEvenWithOldAttachment(String question) {
+        var r = request(question, true);
+        when(attachments.create(any())).thenReturn(new ChatAttachmentContext(List.of("zip"), List.of()));
+        var zip = mock(ChatFile.class);
+        when(zip.getExtension()).thenReturn("zip");
+        when(zip.getStatus()).thenReturn(ChatFileStatus.COMPLETED);
+        when(files.findByIdAndRoomId("zip", "room")).thenReturn(Optional.of(zip));
+        var c = route(r);
+        assertThat(names(c)).isEmpty();
+        assertThat(r.getToolRoutingPolicy().webAllowed()).isFalse();
+        when(provider.chat(any())).thenReturn(Flux.just(call(new ChatModelToolCall("web_search", Map.of("query", "forbidden")))));
+        run(r, c);
+        assertThat(actualExecutor.execute(new ToolExecutionRequest("web_search", Map.of("query", "forbidden"), context(r))).success()).isFalse();
+        verify(web, never()).execute(anyMap(), any(ToolExecutionContext.class));
+        verify(search, never()).execute(anyMap(), any(ToolExecutionContext.class));
+        verify(structure, never()).execute(anyMap(), any(ToolExecutionContext.class));
+        verify(localRead, never()).execute(anyMap(), any(ToolExecutionContext.class));
+        verify(provider, never()).chatOnce(any());
+    }
+
+    @Test
+    void compoundWebOptOutDoesNotPreventSeparateExplicitPublicSearchOrSendNegatedClause() {
+        var r = request("최신 Java 버전 웹 검색하지 말고 설명해줘. 그리고 오늘 서울 날씨 웹 검색해줘.", true);
+        var c = route(r);
+        assertThat(names(c)).containsExactly("web_search");
+        when(provider.chatOnce(any())).thenReturn(call(new ChatModelToolCall("web_search", Map.of("query", "Java 및 날씨"))));
+        run(r, c);
+        verify(web).execute(argThat(args -> args.get("query").toString().contains("서울 날씨")
+                && !args.get("query").toString().contains("Java")
+                && !args.get("query").toString().contains("하지 말고")), any(ToolExecutionContext.class));
         verify(localRead, never()).execute(anyMap(), any(ToolExecutionContext.class));
     }
 
@@ -331,6 +370,73 @@ class ContextAwareToolRoutingTest {
                 streaming, mapper, Runnable::run, roles, projectMemory);
         orchestrator.stream(r);
         verify(persistence).saveAssistantMessage(eq("room"), contains("관련된 기억을 확인할 수 없습니다"), isNull(), isNull());
+        verifyNoInteractions(provider);
+        verify(web, never()).execute(anyMap(), any(ToolExecutionContext.class));
+        verify(localRead, never()).execute(anyMap(), any(ToolExecutionContext.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"INSTRUCTIONS", "ROLE", "HISTORY", "SUMMARY", "GLOBAL_MEMORY"})
+    void projectRecallWithNoSelectedMemoryUsesExistingAuthorizedContextWithoutTools(String evidence) {
+        String question = "우리 프로젝트 기술 스택이 어떻게 되지?";
+        String fact = "백엔드는 Java 25와 Spring Boot 4를 사용한다.";
+        var r = request(question, true);
+        var roles = mock(com.agent.aiagent.settings.service.ChatPersonaService.class);
+        var lease = mock(com.agent.aiagent.settings.service.ChatPersonaService.Lease.class);
+        when(roles.begin("room")).thenReturn(lease);
+        when(lease.projectId()).thenReturn("project");
+        when(lease.projectMemory()).thenReturn(new com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot(
+                "room", "project", 0, 0, true, false, true));
+        when(lease.modelId(any())).thenReturn("gemini:fixture");
+        List<ChatModelMessage> context = new ArrayList<>();
+        context.add(new ChatModelMessage("system", "기존 시스템 정책"));
+        switch (evidence) {
+            case "INSTRUCTIONS" -> when(lease.projectInstructions()).thenReturn(fact);
+            case "ROLE" -> when(lease.instructions()).thenReturn(fact);
+            case "HISTORY" -> {
+                context.add(new ChatModelMessage("user", fact));
+                context.add(new ChatModelMessage("assistant", "확인했습니다."));
+            }
+            case "SUMMARY" -> context.add(new ChatModelMessage("system", "[대화 요약 메모리] " + fact));
+            case "GLOBAL_MEMORY" -> context.add(new ChatModelMessage("system", "[장기 메모리] 이 프로젝트: " + fact));
+            default -> throw new AssertionError();
+        }
+        context.add(new ChatModelMessage("user", question));
+        when(messages.createContext(anyString(), anyBoolean(), anyList(), anyList(), any()))
+                .thenReturn(new ChatMessageContext(context, List.of()));
+        var projectMemory = mock(ProjectMemoryService.class);
+        when(projectMemory.select(any(), anyString(), anyString())).thenReturn(List.of());
+        var streaming = new ChatStreamingExecutor(provider, persistence, mock(AgentMemoryService.class), files, mapper, titles);
+        var orchestrator = new ChatOrchestrator(mock(ConversationSummaryService.class), persistence, factory, calling,
+                streaming, mapper, Runnable::run, roles, projectMemory);
+        when(provider.chat(any())).thenReturn(Flux.just(new ChatModelResponse(fact, true, List.of())));
+        orchestrator.stream(r);
+        verify(provider).chat(argThat(req -> req.tools().isEmpty()
+                && req.messagesForProvider().stream().anyMatch(m -> m.getContent().contains(fact))
+                && req.messages().stream().anyMatch(m -> m.getContent().contains("근거에 없는 정보는 확인할 수 없다고"))));
+        verify(provider, never()).chatOnce(any());
+        verify(persistence).saveAssistantMessage("room", fact, null, null);
+        verify(web, never()).execute(anyMap(), any(ToolExecutionContext.class));
+        verify(search, never()).execute(anyMap(), any(ToolExecutionContext.class));
+        verify(localRead, never()).execute(anyMap(), any(ToolExecutionContext.class));
+    }
+
+    @Test
+    void ordinaryRoomProjectRecallCannotUseUnscopedHistoryAsOtherProjectEvidence() {
+        String question = "우리 프로젝트 기술 스택이 어떻게 되지?";
+        var r = request(question, false);
+        when(messages.createContext(anyString(), anyBoolean(), anyList(), anyList(), any()))
+                .thenReturn(new ChatMessageContext(List.of(new ChatModelMessage("user", "다른 프로젝트는 Java 25"),
+                        new ChatModelMessage("user", question)), List.of()));
+        var roles = mock(com.agent.aiagent.settings.service.ChatPersonaService.class);
+        var lease = mock(com.agent.aiagent.settings.service.ChatPersonaService.Lease.class);
+        when(roles.begin("room")).thenReturn(lease);
+        when(lease.modelId(any())).thenReturn("gemini:fixture");
+        var streaming = new ChatStreamingExecutor(provider, persistence, mock(AgentMemoryService.class), files, mapper, titles);
+        var orchestrator = new ChatOrchestrator(mock(ConversationSummaryService.class), persistence, factory, calling,
+                streaming, mapper, Runnable::run, roles, mock(ProjectMemoryService.class));
+        orchestrator.stream(r);
+        verify(persistence).saveAssistantMessage(eq("room"), contains("프로젝트에 소속되어 있지 않아"), isNull(), isNull());
         verifyNoInteractions(provider);
         verify(web, never()).execute(anyMap(), any(ToolExecutionContext.class));
         verify(localRead, never()).execute(anyMap(), any(ToolExecutionContext.class));
