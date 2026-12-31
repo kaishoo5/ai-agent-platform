@@ -11,6 +11,8 @@ import com.agent.aiagent.infra.ollama.OllamaClient;
 import com.agent.aiagent.provider.chat.*;
 import com.agent.aiagent.settings.service.ModelSettingsService;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -213,6 +215,41 @@ class ProjectMemoryIntegrationTest {
             work.get(10, TimeUnit.SECONDS);
         } finally {release.countDown();}
         assertThat(service.state(a).count()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Java 25로 확정했어. 기억하지 마",
+            "Java 25로 확정했어. 저장하지 마",
+            "이 내용은 기억하지 말아줘",
+            "메모리에 저장하지마",
+            "이번 대화는 기억 안 했으면 좋겠어",
+            "Don't remember this",
+            "Do not remember this. Java 25를 기억해줘",
+            "이 파일을 저장해줘", "영상을 저장해줘", "설정을 저장해줘",
+            "프리셋을 저장해줘", "결과를 저장해줘"
+    })
+    void rejectedSavingIntentNeverCallsExtractionModelOrWritesMemory(String question) {
+        String a = project(), b = project(), roomA = room(a), roomB = room(b);
+        var existing = service.create(b, draft("DB", "DB는 MariaDB", true)).item();
+        changeSettings(a, true, true, true);
+        when(models.getTextModel()).thenReturn("gemini:fixture");
+        // A permissive model could otherwise extract this exact substring.
+        when(model.chatOnce(any())).thenReturn(new ChatModelResponse(mapper.writeValueAsString(List.of(
+                Map.of("category", "TECH_STACK", "topic", "새 기억", "content", question))), true, List.of()));
+        clearInvocations(ollama, model);
+        long globalBefore = globals.count();
+        var before = snapshot(roomA);
+        denied(HttpStatus.BAD_REQUEST, () -> service.explicit(before, question, "TECH_STACK", "새 기억"));
+        service.autoExtract(before, question, "확인했습니다.");
+        verifyNoInteractions(model, ollama);
+        assertThat(service.state(a).count()).isZero();
+        assertThat(snapshot(roomA).revision()).isEqualTo(before.revision());
+        assertThat(globals.count()).isEqualTo(globalBefore);
+        assertThat(service.state(b).items()).extracting(ProjectMemoryService.Item::id).containsExactly(existing.id());
+        assertThat(service.select(snapshot(roomB), "DB", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::id).containsExactly(existing.id());
+        assertThat(service.select(snapshot(roomA), "DB", "ollama:fixture")).isEmpty();
     }
 
     @Test
