@@ -2986,7 +2986,7 @@ public class ToolCallingExecutor {
         Object generated = metadata.get("generatedFile");
 
         if (source == null || generated == null) {
-            log.warn("드라마 요약 결과 metadata 누락: {}", metadata);
+            log.warn("드라마 요약 결과 필수 metadata 누락.");
             return null;
         }
 
@@ -3085,7 +3085,7 @@ public class ToolCallingExecutor {
         String projectId = getStringArgument(toolResult.metadata(), "projectId");
         String outputFileName = getStringArgument(toolResult.metadata(), "outputFileName");
         if (projectId == null || outputFileName == null) {
-            log.warn("영상 편집 결과 필수 metadata 누락. metadata={}", toolResult.metadata());
+            log.warn("영상 편집 결과 필수 metadata 누락.");
             return null;
         }
 

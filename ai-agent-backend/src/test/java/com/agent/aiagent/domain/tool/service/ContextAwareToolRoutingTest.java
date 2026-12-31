@@ -34,6 +34,7 @@ import java.util.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class ContextAwareToolRoutingTest {
     @TempDir Path root;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -162,6 +163,21 @@ class ContextAwareToolRoutingTest {
         verify(provider).chatOnce(any());
         verify(provider).chat(any());
         verify(localRead, never()).execute(anyMap(), any(ToolExecutionContext.class));
+    }
+
+    @Test
+    void actualWebToolLogsNoSearchTextResultBodyOrRawError(org.springframework.boot.test.system.CapturedOutput output) {
+        var tavily = mock(com.agent.aiagent.infra.tavily.TavilyClient.class);
+        when(tavily.search(anyString(), anyString(), anyInt())).thenReturn(
+                new com.agent.aiagent.infra.tavily.dto.TavilySearchResponse("PRIVATE_QUERY_FIXTURE",
+                        List.of(new com.agent.aiagent.infra.tavily.dto.TavilySearchResult("PRIVATE_TITLE_FIXTURE",
+                                "https://example.test/page", "PRIVATE_BODY_FIXTURE", 0.9)), 0.1, "fixture"))
+                .thenThrow(new IllegalStateException("PRIVATE_RAW_ERROR_FIXTURE"));
+        var actual = new WebSearchTool(tavily, new WebSearchResultFilter());
+        assertThat(actual.execute(Map.of("query", "PRIVATE_QUERY_FIXTURE")).success()).isTrue();
+        assertThat(actual.execute(Map.of("query", "PRIVATE_QUERY_FIXTURE")).success()).isFalse();
+        assertThat(output.getAll()).contains("resultCount=1", "type=IllegalStateException")
+                .doesNotContain("PRIVATE_QUERY_FIXTURE", "PRIVATE_TITLE_FIXTURE", "PRIVATE_BODY_FIXTURE", "PRIVATE_RAW_ERROR_FIXTURE");
     }
 
     @Test
