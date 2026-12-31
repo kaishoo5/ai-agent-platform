@@ -530,7 +530,12 @@ public class ToolCallingExecutor {
                     new ToolExecutionContext(
                             request.getRoomId(),
                             documentFileIds,
-                            decision.selectedPresetId()
+                            decision.selectedPresetId(),
+                            request.getRagProjectId() == null ? null : new ToolExecutionContext.ProjectScope(
+                                    request.getRagProjectId(), request.isProjectRagEnabled(), request.isProjectRagConsent(),
+                                    chatModelRequest.selectedModelId(), request.getMessages() == null ? "" : request.getMessages().stream()
+                                            .filter(m -> "user".equalsIgnoreCase(m.getRole())).reduce((first, second) -> second)
+                                            .map(m -> m.getContent()).orElse(""))
                     );
 
             /*
@@ -702,15 +707,27 @@ public class ToolCallingExecutor {
                 );
             }
 
-            List<ToolResult> toolResults =
-                    toolCallProcessor.execute(
-                            response.toolCalls(),
-                            toolExecutionContext
-                    );
+            List<ToolResult> toolResults;
+            if (request.usedProjectRag() && response.toolCalls().stream().anyMatch(call ->
+                    !(Set.of("calculator", "current_time").contains(call.name())
+                            || ("attachment_search".equals(call.name()) && request.isProjectRagConsent())))) {
+                toolResults = response.toolCalls().stream().map(call ->
+                        ToolResult.failure("프로젝트 원문을 다른 도구로 전달할 수 없습니다. 확인된 근거로 답변하세요.")).toList();
+            } else {
+                toolResults = toolCallProcessor.execute(response.toolCalls(), toolExecutionContext);
+            }
             // Collect only real web search results from this request. Keep existing file-source indices stable.
             for (int index = 0; index < Math.min(response.toolCalls().size(), toolResults.size()); index++) {
                 if ("web_search".equals(response.toolCalls().get(index).name())) {
                     WebSearchSources.append(safeSources, toolResults.get(index));
+                } else if (ATTACHMENT_SEARCH_TOOL_NAME.equals(response.toolCalls().get(index).name())) {
+                    ToolResult result = toolResults.get(index);
+                    if (result != null && result.success() && result.metadata().get("ragSources") instanceof List<?> references) {
+                        for (Object reference : references) {
+                            if (reference instanceof ChatSource source && !safeSources.contains(source)) safeSources.add(source);
+                        }
+                        request.recordProjectRagSources(safeSources);
+                    }
                 }
             }
 

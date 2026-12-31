@@ -1,5 +1,6 @@
 import {useEffect, useState} from "react";
 
+import ProjectRagControl from "../../components/chat/ProjectRagControl";
 import ProjectSharedFilesDialog from "../../components/chat/ProjectSharedFilesDialog";
 import ChatBudgetBanner from "../../components/chat/ChatBudgetBanner";
 import ChatRoomModelSelector from "../../components/chat/ChatRoomModelSelector";
@@ -26,6 +27,7 @@ function ChatPage() {
         (state) => state.isGenerating,
     );
 
+    const generatingRoomId = useChatStore(state => state.generatingRoomId);
     const projects = useChatStore(state => state.projects);
     const activeRoom = rooms.find(
         (room) => room.id === activeRoomId,
@@ -77,6 +79,9 @@ function ChatPage() {
                 </div>
             </header>
 
+            {project && activeRoom && <ProjectRagControl key={activeRoom.id + ":" + project.id}
+                roomId={activeRoom.id} projectId={project.id} fileCount={project.sharedFileCount ?? 0}
+                blocked={generatingRoomId === activeRoom.id}/>}
             <ChatBudgetBanner generating={isGenerating}/>
             <ChatMessageList />
 

@@ -33,6 +33,8 @@ export interface ChatSource {
     url?: string | null;
     title?: string | null;
     snippet?: string | null;
+    sourceScope?: "ROOM" | "PROJECT" | null;
+    projectId?: string | null;
 }
 
 export interface SourcePreview {
@@ -79,6 +81,8 @@ export interface ChatRoom {
     projectId?: string | null;
     personaId?: string | null;
     personaMode?: ChatPersonaMode;
+    projectRagEnabled?: boolean;
+    projectRagConsent?: boolean;
     modelSelection?: ChatRoomModelSelection;
     pinned: boolean;
     createdAt: string;
@@ -94,6 +98,8 @@ export interface ChatRoomResponse {
     projectId?: string | null;
     personaId?: string | null;
     personaMode?: ChatPersonaMode;
+    projectRagEnabled?: boolean;
+    projectRagConsent?: boolean;
     modelSelection?: ChatRoomModelSelection;
     pinned: boolean;
     createdAt: string;

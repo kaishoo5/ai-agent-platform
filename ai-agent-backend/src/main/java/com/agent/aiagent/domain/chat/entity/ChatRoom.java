@@ -35,6 +35,23 @@ public class ChatRoom {
     @Column(name = "PROJECT_ID", length = 36)
     private String projectId;
 
+    @Column(name = "PROJECT_RAG_ENABLED")
+    private Boolean projectRagEnabled;
+
+    @Column(name = "PROJECT_RAG_CONSENT_ID", length = 36)
+    private String projectRagConsentId;
+
+    public boolean projectRagEnabled() { return !Boolean.FALSE.equals(projectRagEnabled); }
+
+    public boolean projectRagConsent() {
+        return projectId != null && projectId.equals(projectRagConsentId);
+    }
+
+    public void updateProjectRag(boolean enabled, boolean consent) {
+        projectRagEnabled = enabled;
+        projectRagConsentId = consent ? projectId : null;
+    }
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "PROJECT_ID", insertable = false, updatable = false,
             foreignKey = @ForeignKey(name = "fk_chat_room_project"))

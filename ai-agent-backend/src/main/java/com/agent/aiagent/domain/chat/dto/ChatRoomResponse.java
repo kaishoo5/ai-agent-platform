@@ -14,8 +14,16 @@ public record ChatRoomResponse(
         String personaId,
         ChatRoomModelSelection modelSelection,
         String projectId,
-        ChatRoom.PersonaMode personaMode
+        ChatRoom.PersonaMode personaMode,
+        boolean projectRagEnabled,
+        boolean projectRagConsent
 ) {
+
+    public ChatRoomResponse(String id, String title, boolean pinned, LocalDateTime createdAt, LocalDateTime updatedAt,
+                            String titleState, String personaId, ChatRoomModelSelection modelSelection, String projectId,
+                            ChatRoom.PersonaMode personaMode) {
+        this(id, title, pinned, createdAt, updatedAt, titleState, personaId, modelSelection, projectId, personaMode, true, false);
+    }
 
     public static ChatRoomResponse from(ChatRoom chatRoom) {
         return new ChatRoomResponse(
@@ -28,7 +36,9 @@ public record ChatRoomResponse(
                 chatRoom.getPersonaId(),
                 chatRoom.modelSelection(),
                 chatRoom.getProjectId(),
-                chatRoom.effectivePersonaMode()
+                chatRoom.effectivePersonaMode(),
+                chatRoom.projectRagEnabled(),
+                chatRoom.projectRagConsent()
         );
     }
 }

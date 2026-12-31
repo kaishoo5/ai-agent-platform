@@ -13,10 +13,10 @@ interface SourcePreviewDialogProps {
     onClose: () => void;
 }
 
-function SourceVideo({roomId, preview}: {roomId: string; preview: SourcePreview}) {
+function SourceVideo({roomId, preview, projectUrl}: {roomId: string; preview: SourcePreview; projectUrl?: string}) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const [hasError, setHasError] = useState(false);
-    const url = `${API_BASE_URL}/api/files/${encodeURIComponent(preview.fileId)}/stream?roomId=${encodeURIComponent(roomId)}`;
+    const url = projectUrl ?? `${API_BASE_URL}/api/files/${encodeURIComponent(preview.fileId)}/stream?roomId=${encodeURIComponent(roomId)}`;
     const start = (preview.startMillis ?? 0) / 1000;
     const end = (preview.endMillis ?? 0) / 1000;
 
@@ -115,7 +115,7 @@ export default function SourcePreviewDialog({roomId, messageId, sourceIndex, sou
                 return;
             }
             setError(axios.isAxiosError(exception) && exception.response?.status === 404
-                ? "출처 파일 또는 참고 원문이 삭제되었거나 변경되었습니다."
+                ? "출처 파일 또는 참고 원문이 삭제·변경되었거나 현재 채팅방에서 접근할 수 없습니다."
                 : "원문을 불러오지 못했습니다. 다시 시도해 주세요.");
             setLoading(false);
         });
@@ -170,7 +170,7 @@ export default function SourcePreviewDialog({roomId, messageId, sourceIndex, sou
             <div className="source-preview-layout">
                 <header className="source-preview-header">
                     <div>
-                        <span className="source-preview-label">SOURCE PREVIEW</span>
+                        <span className="source-preview-label">{source.sourceScope === "PROJECT" ? "프로젝트 공용 파일" : "SOURCE PREVIEW"}</span>
                         <h2 title={title}>{title}</h2>
                         <p>{extension?.toUpperCase()} · Chunk {preview?.chunkIndex ?? source.chunkIndex}</p>
                     </div>
@@ -198,7 +198,7 @@ export default function SourcePreviewDialog({roomId, messageId, sourceIndex, sou
 
                             {preview.video && (
                                 preview.videoPlayable
-                                    ? <SourceVideo key={`${preview.fileId}-${preview.chunkIndex}`} roomId={roomId} preview={preview} />
+                                    ? <SourceVideo key={`${preview.fileId}-${preview.chunkIndex}`} roomId={roomId} preview={preview} projectUrl={source.sourceScope === "PROJECT" ? `${API_BASE_URL}/api/chat/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}/sources/${sourceIndex}/stream` : undefined} />
                                     : <p className="source-preview-notice">영상 구간을 재생할 수 없습니다. 저장된 분석 또는 자막 원문을 확인할 수 있습니다.</p>
                             )}
 

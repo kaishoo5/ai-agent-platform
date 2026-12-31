@@ -1,9 +1,9 @@
 package com.agent.aiagent.domain.rag.model;
 
-import com.agent.aiagent.domain.file.entity.ChatFileChunk;
+import com.agent.aiagent.domain.rag.model.RagChunk;
 
 public record RetrievedChunk(
-        ChatFileChunk chunk,
+        RagChunk chunk,
         double embeddingScore,
         double keywordScore,
         double finalScore

@@ -154,6 +154,19 @@ public class ChatModelRequestFactory {
                         ? ChatModelType.VISION
                         : ChatModelType.TEXT;
 
+        if (request.getRagProjectId() != null && !textOnlyVideoTool && !missingVideoSource && !presetNonExecutionRequest) {
+            List<ChatModelMessage> scopedMessages = new ArrayList<>(messages);
+            scopedMessages.add(new ChatModelMessage("system", request.isProjectRagEnabled() ? """
+                    프로젝트 공용 파일 참고가 켜져 있습니다. 실제 관련 파일 질문에만 attachment_search를 사용하세요.
+                    첨부파일이 없어도 프로젝트 자료 질문이면 검색할 수 있습니다. scope=ALL은 통합 검색,
+                    ROOM은 현재 첨부파일만, PROJECT는 현재 프로젝트 공용 파일만입니다.
+                    사용자 요청의 명시적 범위를 우선하고 일반 질문, 인사, 계산, 웹 전용 검색, 설정,
+                    파일 관리, 영상 생성/편집에는 프로젝트 검색을 하지 마세요.
+                    서버가 파일 범위와 외부 모델 동의를 검증합니다. 자료가 없거나 권한이 없으면 임의 추측하지 마세요.
+                    """ : "프로젝트 공용 파일 참고가 꺼져 있습니다. attachment_search는 현재 채팅방 파일만 검색할 수 있습니다."));
+            messages = List.copyOf(scopedMessages);
+        }
+
         log.info(
                 "AI 요청 생성 완료. "
                         + "roomId={}, modelType={}, documentCount={}, "

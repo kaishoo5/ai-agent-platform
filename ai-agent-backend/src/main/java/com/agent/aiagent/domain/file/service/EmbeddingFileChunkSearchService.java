@@ -1,8 +1,8 @@
 package com.agent.aiagent.domain.file.service;
 
-import com.agent.aiagent.domain.file.entity.ChatFileChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
 import com.agent.aiagent.domain.rag.model.RetrievedChunk;
+import com.agent.aiagent.domain.rag.model.RagChunk;
 import com.agent.aiagent.provider.embedding.EmbeddingProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -70,23 +70,23 @@ public class EmbeddingFileChunkSearchService {
         List<RetrievedChunk> selected = rank(prepared, topK, mode, trace);
         Set<String> selectedIds = new HashSet<>();
         List<RetrievedChunk> ordered = new ArrayList<>(selected);
-        selected.forEach(result -> selectedIds.add(result.chunk().getId()));
+        selected.forEach(result -> selectedIds.add(result.chunk().key()));
         // Display the actual top-K order, then remaining eligible candidates (same diversity policy).
         List<RetrievedChunk> distinct = diverse(trace.fused, trace.fused.size());
         distinct.forEach(result -> {
-            trace.duplicateIds.remove(result.chunk().getId());
-            if (!selectedIds.contains(result.chunk().getId())) {
+            trace.duplicateIds.remove(result.chunk().key());
+            if (!selectedIds.contains(result.chunk().key())) {
                 ordered.add(result);
             }
         });
         int fusedDuplicates = trace.fused.size() - distinct.size();
         Set<String> fusedIds = new HashSet<>();
-        trace.fused.forEach(result -> fusedIds.add(result.chunk().getId()));
+        trace.fused.forEach(result -> fusedIds.add(result.chunk().key()));
         trace.duplicateIds.removeAll(fusedIds);
         List<RagSearchInspection.Hit> hits = new ArrayList<>();
         for (int index = 0; index < ordered.size(); index++) {
             RetrievedChunk result = ordered.get(index);
-            String id = result.chunk().getId();
+            String id = result.chunk().key();
             Scores detail = trace.scores.get(id);
             hits.add(new RagSearchInspection.Hit(result.chunk(), index + 1, selectedIds.contains(id),
                     detail.vector(), detail.coverage(), detail.keyword(), trace.vectorRanks.get(id),
@@ -109,17 +109,53 @@ public class EmbeddingFileChunkSearchService {
      */
     private Prepared prepareData(String roomId, List<String> fileIds, List<String> questions,
                                  boolean useVector, boolean useKeyword) {
-        List<ChatFileChunk> chunks = chatFileChunkRepository
-                .findAllByRoomIdAndFileIdInOrderByFileIdAscChunkIndexAsc(roomId, fileIds);
+        return prepareCandidates(roomId, fileIds, List.of(), questions, useVector, useKeyword);
+    }
+
+    public List<RetrievedChunk> searchCombined(String roomId, List<String> fileIds, List<RagChunk> projectChunks,
+                                               List<String> questions, int topK) {
+        var queries = questions.stream().filter(StringUtils::hasText).distinct().toList();
+        if (queries.isEmpty() || topK <= 0 || (fileIds.isEmpty() && projectChunks.isEmpty())) return List.of();
+        return rank(prepareCandidates(roomId, fileIds, projectChunks, queries, true, true), topK, RagSearchMode.HYBRID, null);
+    }
+
+    public RagSearchInspection inspectCombined(String roomId, List<String> fileIds, List<RagChunk> projectChunks,
+                                               String question, int topK, RagSearchMode mode) {
+        Prepared prepared = prepareCandidates(roomId, fileIds, projectChunks, List.of(question), mode.vectorEnabled(), mode.keywordEnabled());
+        return inspectPrepared(prepared, topK, mode, new Trace());
+    }
+
+    public RagSearchComparison compareCombined(String roomId, List<String> fileIds, List<RagChunk> projectChunks,
+                                               String question, int topK) {
+        long started = System.nanoTime();
+        Prepared prepared = prepareCandidates(roomId, fileIds, projectChunks, List.of(question), true, true);
+        double sharedMillis = elapsedMillis(started);
+        Map<RagSearchMode, RagSearchInspection> results = new LinkedHashMap<>();
+        for (RagSearchMode mode : List.of(RagSearchMode.HYBRID, RagSearchMode.VECTOR, RagSearchMode.KEYWORD)) {
+            results.put(mode, inspectPrepared(prepared, topK, mode, new Trace()));
+        }
+        return new RagSearchComparison(sharedMillis, prepared.queries().getFirst().embeddingMillis(),
+                elapsedMillis(started), Collections.unmodifiableMap(results));
+    }
+
+    private Prepared prepareCandidates(String roomId, List<String> fileIds, List<RagChunk> projectChunks,
+                                       List<String> questions, boolean useVector, boolean useKeyword) {
         Set<String> allowedFiles = new HashSet<>(fileIds);
+        List<RagChunk> chunks = new ArrayList<>();
+        if (!fileIds.isEmpty()) {
+            chatFileChunkRepository.findAllByRoomIdAndFileIdInOrderByFileIdAscChunkIndexAsc(roomId, fileIds).stream()
+                    .filter(chunk -> roomId.equals(chunk.getRoomId()) && allowedFiles.contains(chunk.getFileId()))
+                    .forEach(chunks::add);
+        }
+        int roomCount = chunks.size();
+        chunks.addAll(projectChunks);
+        projectChunks.forEach(chunk -> allowedFiles.add(chunk.fileKey()));
+        log.debug("RAG scoped candidates roomChunks={}, projectChunks={}, combined={}", roomCount, projectChunks.size(), chunks.size());
         List<PreparedQuery> queries = questions.stream()
                 .map(question -> prepareQuestion(question, useVector, useKeyword)).toList();
         boolean hasVector = queries.stream().anyMatch(candidate -> candidate.vector() != null);
         int scopedChunks = 0;
-        for (ChatFileChunk chunk : chunks) {
-            if (!roomId.equals(chunk.getRoomId()) || !allowedFiles.contains(chunk.getFileId())) {
-                continue;
-            }
+        for (RagChunk chunk : chunks) {
             scopedChunks++;
             if (!StringUtils.hasText(chunk.getContent())) {
                 continue;
@@ -170,7 +206,7 @@ public class EmbeddingFileChunkSearchService {
                     candidates.keywordMatches.add(scored);
                 }
                 if (trace != null && (vectorMatch || keywordMatch)) {
-                    trace.scores.put(scored.chunk().getId(), new Scores(similarity,
+                    trace.scores.put(scored.chunk().key(), new Scores(similarity,
                             match == null ? null : match.coverage(), match == null ? null : match.score()));
                 }
             }
@@ -186,7 +222,7 @@ public class EmbeddingFileChunkSearchService {
             }
             combinedCount += fused.size();
             for (RetrievedChunk result : diverse(fused, topK)) {
-                merged.merge(result.chunk().getId(), result,
+                merged.merge(result.chunk().key(), result,
                         (first, second) -> first.finalScore() >= second.finalScore() ? first : second);
             }
         }
@@ -220,7 +256,7 @@ public class EmbeddingFileChunkSearchService {
                 embeddingMillis, new ArrayList<>());
     }
 
-    private double[] storedVector(ChatFileChunk chunk) {
+    private double[] storedVector(RagChunk chunk) {
         try {
             return unitVector(embeddingJsonConverter.deserialize(chunk.getEmbedding()));
         } catch (RuntimeException ignored) {
@@ -275,14 +311,14 @@ public class EmbeddingFileChunkSearchService {
 
     private void contribute(List<RetrievedChunk> ranked, Comparator<RetrievedChunk> score, int limit,
                             Map<String, RetrievedChunk> fused, Map<String, Integer> ranks, Trace trace) {
-        ranked.sort(score.reversed().thenComparing(result -> result.chunk().getId()));
+        ranked.sort(score.reversed().thenComparing(result -> result.chunk().key()));
         Set<String> seen = new HashSet<>();
         Set<String> contentKeys = new HashSet<>();
         int rank = 0;
         for (RetrievedChunk result : ranked) {
-            if (!seen.add(result.chunk().getId()) || !contentKeys.add(contentKey(result.chunk()))) {
+            if (!seen.add(result.chunk().key()) || !contentKeys.add(contentKey(result.chunk()))) {
                 if (trace != null) {
-                    trace.duplicateIds.add(result.chunk().getId());
+                    trace.duplicateIds.add(result.chunk().key());
                 }
                 continue;
             }
@@ -290,11 +326,11 @@ public class EmbeddingFileChunkSearchService {
                 break;
             }
             if (ranks != null) {
-                ranks.put(result.chunk().getId(), rank);
+                ranks.put(result.chunk().key(), rank);
             }
             double contribution = 1.0 / (Math.max(1, properties.getRrfConstant()) + rank);
             RetrievedChunk weighted = new RetrievedChunk(result.chunk(), result.embeddingScore(), result.keywordScore(), contribution);
-            fused.merge(result.chunk().getId(), weighted, (first, second) -> new RetrievedChunk(first.chunk(),
+            fused.merge(result.chunk().key(), weighted, (first, second) -> new RetrievedChunk(first.chunk(),
                     first.embeddingScore(), first.keywordScore(), first.finalScore() + second.finalScore()));
         }
     }
@@ -307,12 +343,12 @@ public class EmbeddingFileChunkSearchService {
         List<RetrievedChunk> ranked = candidates.stream().sorted(Comparator
                 .comparingDouble(RetrievedChunk::finalScore).reversed()
                 .thenComparing(Comparator.comparingDouble(RetrievedChunk::keywordScore).reversed())
-                .thenComparing(result -> result.chunk().getId())).toList();
+                .thenComparing(result -> result.chunk().key())).toList();
         List<RetrievedChunk> remaining = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         Set<String> content = new HashSet<>();
         for (RetrievedChunk result : ranked) {
-            if (ids.add(result.chunk().getId()) && content.add(contentKey(result.chunk()))) {
+            if (ids.add(result.chunk().key()) && content.add(contentKey(result.chunk()))) {
                 remaining.add(result);
             }
         }
@@ -321,13 +357,13 @@ public class EmbeddingFileChunkSearchService {
         while (!remaining.isEmpty() && selected.size() < topK) {
             RetrievedChunk best = remaining.getFirst();
             int next = 0;
-            if (fileCounts.getOrDefault(best.chunk().getFileId(), 0) >= properties.getPreferredChunksPerFile()) {
+            if (fileCounts.getOrDefault(best.chunk().fileKey(), 0) >= properties.getPreferredChunksPerFile()) {
                 for (int index = 1; index < remaining.size(); index++) {
                     RetrievedChunk alternative = remaining.get(index);
                     if (alternative.finalScore() < best.finalScore() * properties.getDiversityScoreRatio()) {
                         break;
                     }
-                    if (fileCounts.getOrDefault(alternative.chunk().getFileId(), 0) < properties.getPreferredChunksPerFile()) {
+                    if (fileCounts.getOrDefault(alternative.chunk().fileKey(), 0) < properties.getPreferredChunksPerFile()) {
                         next = index;
                         break;
                     }
@@ -335,13 +371,13 @@ public class EmbeddingFileChunkSearchService {
             }
             RetrievedChunk result = remaining.remove(next);
             selected.add(result);
-            fileCounts.merge(result.chunk().getFileId(), 1, Integer::sum);
+            fileCounts.merge(result.chunk().fileKey(), 1, Integer::sum);
         }
         return selected;
     }
 
-    private static String contentKey(ChatFileChunk chunk) {
-        return chunk.getFileId() + "\u0000" + chunk.getStartMillis() + "\u0000" + chunk.getEndMillis()
+    private static String contentKey(RagChunk chunk) {
+        return chunk.fileKey() + "\u0000" + chunk.getStartMillis() + "\u0000" + chunk.getEndMillis()
                 + "\u0000" + chunk.getContent().strip().replaceAll("\\s+", " ");
     }
 
@@ -366,7 +402,7 @@ public class EmbeddingFileChunkSearchService {
         private boolean fallback;
     }
 
-    private record Evidence(ChatFileChunk chunk, Double similarity, RagKeywordMatcher.Match keyword) {
+    private record Evidence(RagChunk chunk, Double similarity, RagKeywordMatcher.Match keyword) {
     }
 
     private record PreparedQuery(RagKeywordMatcher.Query query, double[] vector, Double embeddingMillis,

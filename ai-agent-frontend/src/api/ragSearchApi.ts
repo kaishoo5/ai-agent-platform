@@ -17,3 +17,14 @@ export async function compareRagSearch(request: Omit<RagSearchInspectorRequest, 
     });
     return response.data;
 }
+
+export interface RagProjectFileOption {
+    id: string;
+    originalName: string;
+    extension: string;
+    size: number;
+    status: string;
+}
+
+export const getRagProjectFiles = async (roomId: string, signal: AbortSignal) =>
+    (await api.get<RagProjectFileOption[]>(`/api/rag/rooms/${encodeURIComponent(roomId)}/project-files`, {signal})).data;

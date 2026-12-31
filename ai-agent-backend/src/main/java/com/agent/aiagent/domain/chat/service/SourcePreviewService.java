@@ -8,6 +8,11 @@ import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository.SourcePreviewChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
+import com.agent.aiagent.domain.file.repository.ProjectSharedFileRepository;
+import com.agent.aiagent.domain.file.repository.ProjectSharedChunkRepository;
+import com.agent.aiagent.domain.file.entity.ProjectSharedFile;
+import com.agent.aiagent.domain.file.service.ProjectSharedFileService;
+import org.springframework.core.io.Resource;
 import com.agent.aiagent.domain.rag.model.ChatSource;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -36,6 +41,9 @@ public class SourcePreviewService {
     private final ChatFileRepository files;
     private final ChatFileChunkRepository chunks;
     private final ObjectMapper objectMapper;
+    private final ProjectSharedFileRepository projectFiles;
+    private final ProjectSharedChunkRepository projectChunks;
+    private final ProjectSharedFileService projectFileService;
 
     public SourcePreviewResponse preview(String roomId, String messageId, int sourceIndex, Integer chunkIndex) {
         if (sourceIndex < 0 || (chunkIndex != null && chunkIndex < 0)) {
@@ -49,6 +57,8 @@ public class SourcePreviewService {
                 .filter(value -> "assistant".equalsIgnoreCase(value.getRole()))
                 .orElseThrow(SourcePreviewService::missingSource);
         ChatSource source = readSource(message, sourceIndex);
+        if (source.projectSource()) return projectPreview(roomId, message, source, chunkIndex);
+        if (source.sourceScope() != null && !"ROOM".equals(source.sourceScope())) throw missingSource();
 
         // Trust the stored assistant source, not a client-provided file ID or time range.
         ChatFile file = files.findByIdAndRoomId(source.fileId(), roomId)
@@ -98,6 +108,50 @@ public class SourcePreviewService {
                 null, // The current stored chunk schema has no page number.
                 previous, next, video, start, end, playable
         );
+    }
+
+    private ProjectSharedFile requireProjectFile(String roomId, ChatSource source) {
+        var room = rooms.findById(roomId).orElseThrow(SourcePreviewService::missingSource);
+        if (source.projectId() == null || !source.projectId().equals(room.getProjectId())) throw missingSource();
+        return projectFiles.findByIdAndProjectId(source.fileId(), source.projectId())
+                .filter(f -> f.getStatus() != ProjectSharedFile.Status.DELETE_PENDING && f.getAnalyzedAt() != null)
+                .orElseThrow(SourcePreviewService::missingSource);
+    }
+
+    private SourcePreviewResponse projectPreview(String roomId, ChatMessage message, ChatSource source, Integer chunkIndex) {
+        ProjectSharedFile file = requireProjectFile(roomId, source);
+        var original = projectChunks.preview(file.getId(), source.chunkIndex()).orElseThrow(SourcePreviewService::missingChunk);
+        // A project source always has a generation-specific immutable chunk ID.
+        if (source.chunkId() == null || !source.chunkId().equals(original.getId())
+                || !Objects.equals(source.startMillis(), original.getStartMillis())
+                || !Objects.equals(source.endMillis(), original.getEndMillis())
+                || original.getCreatedAt().isAfter(message.getCreatedAt())) throw missingChunk();
+        int selectedIndex = chunkIndex == null ? source.chunkIndex() : chunkIndex;
+        boolean video = "mp4".equals(file.getExtension()) || "mkv".equals(file.getExtension());
+        if (video && selectedIndex != source.chunkIndex()) throw missingChunk();
+        var selected = selectedIndex == source.chunkIndex() ? original
+                : projectChunks.preview(file.getId(), selectedIndex).orElseThrow(SourcePreviewService::missingChunk);
+        if (selected.getCreatedAt().isAfter(message.getCreatedAt())) throw missingChunk();
+        boolean playable = false;
+        if ("mp4".equals(file.getExtension()) && selected.getStartMillis() != null && selected.getEndMillis() != null) {
+            try { playable = projectFileService.download(source.projectId(), file.getId(), true).resource().isReadable(); }
+            catch (ResponseStatusException ignored) { /* original text is still available */ }
+        }
+        return new SourcePreviewResponse(file.getId(), file.getOriginalName(), file.getExtension(), source.chunkIndex(),
+                selectedIndex, selected.getContent(), null,
+                !video && selectedIndex > 0 ? selectedIndex - 1 : null,
+                !video && selectedIndex + 1 < file.getChunkCount() ? selectedIndex + 1 : null,
+                video, selected.getStartMillis(), selected.getEndMillis(), playable);
+    }
+
+    public Resource projectStream(String roomId, String messageId, int sourceIndex) {
+        if (sourceIndex < 0) throw missingSource();
+        ChatMessage message = messages.findByIdAndRoomId(messageId, roomId)
+                .filter(value -> "assistant".equalsIgnoreCase(value.getRole()))
+                .orElseThrow(SourcePreviewService::missingSource);
+        ChatSource source = readSource(message, sourceIndex);
+        if (!source.projectSource() || !projectPreview(roomId, message, source, null).videoPlayable()) throw missingSource();
+        return projectFileService.download(source.projectId(), source.fileId(), true).resource();
     }
 
     private ChatSource readSource(ChatMessage message, int index) {

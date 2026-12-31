@@ -4,6 +4,8 @@ import com.agent.aiagent.domain.file.entity.ChatFileChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
 import com.agent.aiagent.domain.file.service.EmbeddingFileChunkSearchService;
 import com.agent.aiagent.domain.rag.model.RetrievedChunk;
+import com.agent.aiagent.domain.rag.model.RagChunk;
+import com.agent.aiagent.domain.rag.service.ProjectUnifiedRagService;
 import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
 import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
@@ -26,7 +28,7 @@ public class RagSearchTool implements AgentTool {
             new ToolSpecification(
                     "attachment_search",
                     """
-                    현재 대화에 첨부된 파일에서 관련 내용을 검색하고,
+                    현재 대화 첨부파일 및 허용된 프로젝트 공용 파일에서 관련 내용을 검색하고,
                     필요한 파일의 SOURCE_PATH를 찾기 위한 탐색 도구입니다.
 
                     영상 전체 내용을 시간 순서대로 글로 요약해 달라는 질문에는
@@ -57,6 +59,10 @@ public class RagSearchTool implements AgentTool {
                       attachment_read_source를 직접 사용하세요.
                     - attachment_search 결과의 일부 chunk만 보고
                       파일 전체 동작이나 호출 관계를 단정하지 마세요.
+
+                    프로젝트 파일은 서버 설정과 외부 전송 동의로 허용된 경우만 검색합니다.
+                    scope=ALL(기본)은 통합, ROOM은 현재 첨부파일만, PROJECT는 프로젝트 공용 파일만 검색합니다.
+                    프로젝트 관련 자료가 필요한 질문에만 사용하세요. 공용 파일은 검색 전용이며 편집/생성 대상이 아닙니다.
 
                     query에는 fileId, 파일 ID, UUID 같은 파일 식별자를 넣지 마세요.
                     첨부된 파일의 범위는 시스템이 자동으로 결정합니다.
@@ -101,6 +107,7 @@ public class RagSearchTool implements AgentTool {
                                     "영상 구간 검색의 종료 시각(초). 예: 40분은 2400. 시간 범위 검색 시 startSeconds와 함께 지정합니다.",
                                     false
                             ),
+                            "scope", new ToolParameter("string", "ALL, ROOM, PROJECT 중 명시된 검색 범위. 기본 ALL.", false),
                             "fullVideo",
                             new ToolParameter("boolean", "영상 전체의 시간순 텍스트 요약을 Java에서 일괄 처리할 때 true. 한 번만 호출합니다.", false)
                     )
@@ -109,6 +116,7 @@ public class RagSearchTool implements AgentTool {
     private final EmbeddingFileChunkSearchService embeddingFileChunkSearchService;
     private final ChatFileChunkRepository chatFileChunkRepository;
     private final VideoFullTextSummaryService videoFullTextSummaryService;
+    private final ProjectUnifiedRagService unified;
 
     @Override
     public ToolSpecification getSpecification() {
@@ -148,10 +156,24 @@ public class RagSearchTool implements AgentTool {
             );
         }
 
-        if (
-                context.fileIds() == null
-                        || context.fileIds().isEmpty()
-        ) {
+        String scope = arguments == null || arguments.get("scope") == null ? "ALL" : arguments.get("scope").toString();
+        if (arguments != null && !Boolean.TRUE.equals(arguments.get("fullVideo"))
+                && arguments.get("startSeconds") == null && arguments.get("endSeconds") == null && query != null) {
+            try {
+                ToolResult result = unified.search(context, query, scope, null, null);
+                if (result != null) return result;
+            } catch (RuntimeException ex) {
+                return ToolResult.failure("프로젝트 통합 검색을 처리하지 못했습니다.");
+            }
+        } else if (arguments != null && Boolean.TRUE.equals(arguments.get("fullVideo"))
+                && "PROJECT".equals(com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(scope,
+                context.projectScope() == null ? null : context.projectScope().question()))) {
+            return ToolResult.failure("프로젝트 공용 영상은 저장된 구간 검색을 지원합니다. 방 첨부 영상 전용 전체 요약 도구는 사용할 수 없습니다.");
+        }
+
+        if ((context.fileIds() == null || context.fileIds().isEmpty())
+                && (context.projectScope() == null || arguments == null
+                || (arguments.get("startSeconds") == null && arguments.get("endSeconds") == null))) {
             return ToolResult.failure(
                     "현재 대화에 첨부된 파일이 없습니다."
             );
@@ -179,6 +201,9 @@ public class RagSearchTool implements AgentTool {
                 }
                 long startMillis = (long) (startSeconds * 1000);
                 long endMillis = (long) (endSeconds * 1000);
+                ToolResult unifiedResult = unified.search(context, query, scope, startMillis, endMillis);
+                if (unifiedResult != null) return unifiedResult;
+                if (context.fileIds().isEmpty()) return ToolResult.failure("현재 검색 범위에 영상이 없습니다.");
                 List<ChatFileChunk> chunks = chatFileChunkRepository.findVideoChunksInTimeRange(
                         context.roomId(), context.fileIds(), startMillis, endMillis
                 );
@@ -860,7 +885,7 @@ public class RagSearchTool implements AgentTool {
             RetrievedChunk retrievedChunk =
                     retrievedChunks.get(index);
 
-            ChatFileChunk chunk =
+            RagChunk chunk =
                     retrievedChunk.chunk();
 
             content.append("[첨부파일 검색 결과 ")

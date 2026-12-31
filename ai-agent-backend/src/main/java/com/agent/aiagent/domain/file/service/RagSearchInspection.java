@@ -1,6 +1,6 @@
 package com.agent.aiagent.domain.file.service;
 
-import com.agent.aiagent.domain.file.entity.ChatFileChunk;
+import com.agent.aiagent.domain.rag.model.RagChunk;
 
 import java.util.List;
 
@@ -11,7 +11,7 @@ public record RagSearchInspection(
         Parameters parameters
 ) {
     public record Hit(
-            ChatFileChunk chunk,
+            RagChunk chunk,
             int rank,
             boolean selected,
             Double vectorSimilarity,

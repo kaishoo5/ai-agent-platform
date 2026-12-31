@@ -233,13 +233,14 @@ public class ChatPersonaService {
                     ? new ChatRoomModelSelection(null, null, null, null) : project.modelSelection();
             return new Snapshot(instructions, project == null ? null : project.getInstructions(), new ChatModelSelection(
                     selected.resolve(ChatModelType.TEXT, projectModels.resolve(ChatModelType.TEXT, defaults.textModelId())),
-                    selected.resolve(ChatModelType.VISION, projectModels.resolve(ChatModelType.VISION, defaults.visionModelId()))));
+                    selected.resolve(ChatModelType.VISION, projectModels.resolve(ChatModelType.VISION, defaults.visionModelId()))),
+                    room.getProjectId(), room.projectRagEnabled(), room.projectRagConsent());
         });
         activeRooms.merge(roomId, 1, Integer::sum);
         return new Lease(roomId, snapshot);
     }
 
-    private record Snapshot(String instructions, String projectInstructions, ChatModelSelection models) {
+    private record Snapshot(String instructions, String projectInstructions, ChatModelSelection models, String projectId, boolean ragEnabled, boolean ragConsent) {
     }
 
     public final class Lease implements AutoCloseable {
@@ -259,6 +260,10 @@ public class ChatPersonaService {
         public String projectInstructions() {
             return snapshot.projectInstructions();
         }
+
+        public String projectId() { return snapshot.projectId(); }
+        public boolean projectRagEnabled() { return snapshot.ragEnabled(); }
+        public boolean projectRagConsent() { return snapshot.ragConsent(); }
 
         public String modelId(ChatModelType type) {
             return snapshot.models().modelId(type);

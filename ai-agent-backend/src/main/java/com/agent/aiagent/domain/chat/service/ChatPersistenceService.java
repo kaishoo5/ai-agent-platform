@@ -253,10 +253,8 @@ public class ChatPersistenceService {
                         ? assistantContent.toString()
                         : "응답이 중단되었습니다.";
 
-        saveAssistantMessage(
-                roomId,
-                content
-        );
+        saveAssistantMessage(roomId, content, null, request.usedProjectRag()
+                ? ProjectRagHistory.serialize(request.getProjectRagSources()) : null);
 
         log.info(
                 "중단된 AI 응답을 저장했습니다. roomId={}, contentLength={}",

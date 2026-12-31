@@ -2,11 +2,14 @@ import {useEffect, useRef, useState} from "react";
 import {Link} from "react-router-dom";
 import axios from "axios";
 import {getChatFiles, getChatRooms, type ChatFileResponse} from "../../api/chatApi";
-import {compareRagSearch, inspectRagSearch} from "../../api/ragSearchApi";
+import {compareRagSearch, inspectRagSearch, getRagProjectFiles, type RagProjectFileOption} from "../../api/ragSearchApi";
 import {formatSourceTime} from "../../components/chat/sourcePreviewUtils";
 import type {ChatRoomResponse} from "../../types/chat";
 import type {RagSearchComparisonResponse, RagSearchHit, RagSearchInspectorResponse, RagSearchMode} from "../../types/ragSearch";
 import "../../styles/rag-inspector.css";
+
+const hitKey = (hit: RagSearchHit) => `${hit.sourceScope ?? "ROOM"}:${hit.projectId ?? ""}:${hit.chunkId}`;
+type FileScope = "ROOM" | "PROJECT" | "ALL";
 
 type SearchSelection = RagSearchMode | "COMPARE";
 
@@ -49,7 +52,7 @@ function SearchHit({hit}: {hit: RagSearchHit}) {
                 <div>
                     <span className="rag-hit-number">#{hit.rank}</span>
                     <strong className="rag-hit-name">{hit.fileName}</strong>
-                    <span className="rag-hit-meta">{hit.extension?.toUpperCase() || "FILE"} · Chunk {hit.chunkIndex}</span>
+                    <span className="rag-hit-meta">{hit.sourceScope === "PROJECT" ? "📁 프로젝트" : "채팅방"} · {hit.extension?.toUpperCase() || "FILE"} · Chunk {hit.chunkIndex}</span>
                     {hit.startMillis != null && hit.endMillis != null && (
                         <span className="rag-hit-meta">{formatSourceTime(hit.startMillis)} ~ {formatSourceTime(hit.endMillis)}</span>
                     )}
@@ -132,7 +135,7 @@ function Results({response}: {response: RagSearchInspectorResponse}) {
                 </div>
                 {response.hits.length === 0 ? <p role="status" className="rag-empty">관련 검색 결과가 없습니다.</p> : (
                     <div className="rag-hit-list">
-                        {response.hits.map(hit => <SearchHit key={`${hit.fileId}-${hit.chunkIndex}-${hit.rank}`} hit={hit} />)}
+                        {response.hits.map(hit => <SearchHit key={hitKey(hit)} hit={hit} />)}
                     </div>
                 )}
             </section>
@@ -144,9 +147,9 @@ function ComparisonResults({comparison}: {comparison: RagSearchComparisonRespons
     const membership = new Map<string, Set<RagSearchMode>>();
     for (const result of comparison.results) {
         for (const hit of result.hits.filter(hit => hit.selected)) {
-            const known = membership.get(hit.chunkId) ?? new Set<RagSearchMode>();
+            const known = membership.get(hitKey(hit)) ?? new Set<RagSearchMode>();
             known.add(result.mode);
-            membership.set(hit.chunkId, known);
+            membership.set(hitKey(hit), known);
         }
     }
     const common = [...membership.values()].filter(value => value.size === 3).length;
@@ -183,12 +186,12 @@ function ComparisonResults({comparison}: {comparison: RagSearchComparisonRespons
                         {result.diagnostics.returnedCount === 0 ? <p className="rag-empty">검색 결과 없음</p> : (
                             <div className="rag-hit-list">
                                 {result.hits.filter(hit => hit.selected).map(hit => {
-                                    const shared = membership.get(hit.chunkId)?.size ?? 1;
+                                    const shared = membership.get(hitKey(hit))?.size ?? 1;
                                     return (
-                                        <article key={hit.chunkId} className="rag-compare-hit">
+                                        <article key={hitKey(hit)} className="rag-compare-hit">
                                             <header className="rag-hit-header">
                                                 <div><span className="rag-hit-number">#{hit.rank}</span><strong className="rag-hit-name">{hit.fileName}</strong>
-                                                    <span className="rag-hit-meta">Chunk {hit.chunkIndex}</span></div>
+                                                    <span className="rag-hit-meta">{hit.sourceScope === "PROJECT" ? "📁 프로젝트" : "채팅방"} · Chunk {hit.chunkIndex}</span></div>
                                             </header>
                                             <span className={`rag-hit-badge ${shared === 3 ? "selected" : ""}`}>{shared === 3 ? "전체 공통" : shared === 2 ? "2개 방식 공통" : "개별 결과"}</span>
                                             <p className="rag-compare-score">{result.mode === "HYBRID" ? `RRF ${decimal(hit.rrfScore, 6)}` : result.mode === "VECTOR" ? `Vector ${decimal(hit.vectorSimilarity)}` : `Keyword ${decimal(hit.keywordScore)}`}</p>
@@ -212,6 +215,8 @@ export default function RagSearchInspectorPage() {
     const [roomsError, setRoomsError] = useState("");
     const [roomId, setRoomId] = useState("");
     const [files, setFiles] = useState<ChatFileResponse[]>([]);
+    const [projectFiles, setProjectFiles] = useState<RagProjectFileOption[]>([]);
+    const [scope, setScope] = useState<FileScope>("ROOM");
     const [filesLoading, setFilesLoading] = useState(false);
     const [filesError, setFilesError] = useState("");
     const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
@@ -257,6 +262,8 @@ export default function RagSearchInspectorPage() {
         clearResult();
         setRoomId(id);
         setFiles([]);
+        setProjectFiles([]);
+        setScope("ROOM");
         setSelectedFiles([]);
         setFilesError("");
         setFilesLoading(Boolean(id));
@@ -266,9 +273,14 @@ export default function RagSearchInspectorPage() {
         const controller = new AbortController();
         fileRequest.current = controller;
         try {
-            const result = await getChatFiles(id, controller.signal);
+            const [roomResult, projectResult] = await Promise.allSettled([
+                getChatFiles(id, controller.signal),
+                rooms.find(room => room.id === id)?.projectId ? getRagProjectFiles(id, controller.signal) : Promise.resolve([]),
+            ]);
             if (!controller.signal.aborted) {
-                setFiles(result.filter(file => file.roomId === id));
+                if (roomResult.status === "fulfilled") setFiles(roomResult.value.filter(file => file.roomId === id));
+                if (projectResult.status === "fulfilled") setProjectFiles(projectResult.value);
+                if (roomResult.status === "rejected" || projectResult.status === "rejected") setFilesError("일부 파일 목록을 불러오지 못했습니다.");
             }
         } catch {
             if (!controller.signal.aborted) {
@@ -287,6 +299,10 @@ export default function RagSearchInspectorPage() {
     }
 
     const validTopK = Number.isInteger(Number(topK)) && Number(topK) >= 1 && Number(topK) <= 20;
+    const displayedFiles = [
+        ...(scope === "PROJECT" ? [] : files.map(file => ({...file, scope: "ROOM", key: "ROOM:" + file.id}))),
+        ...(scope === "ROOM" ? [] : projectFiles.map(file => ({...file, scope: "PROJECT", key: "PROJECT:" + file.id}))),
+    ];
     const canSearch = Boolean(roomId && selectedFiles.length && question.trim() && validTopK && !searchLoading && !filesLoading);
 
     async function run() {
@@ -299,7 +315,8 @@ export default function RagSearchInspectorPage() {
         setSearchError("");
         setSearchLoading(true);
         try {
-            const request = {roomId, fileIds: selectedFiles, question: question.trim(), topK: Number(topK)};
+            const request = {roomId, fileIds: selectedFiles.filter(id => id.startsWith("ROOM:")).map(id => id.slice(5)),
+                projectFileIds: selectedFiles.filter(id => id.startsWith("PROJECT:")).map(id => id.slice(8)), question: question.trim(), topK: Number(topK)};
             const result = mode === "COMPARE"
                 ? await compareRagSearch(request, controller.signal)
                 : await inspectRagSearch({...request, mode}, controller.signal);
@@ -347,22 +364,31 @@ export default function RagSearchInspectorPage() {
                         {roomsError && <p role="alert" className="rag-error">{roomsError}</p>}
                         {roomId && (
                             <fieldset className="rag-files">
-                                <legend>검색 대상 파일 · {selectedFiles.length}/{files.length}</legend>
+                                <legend>검색 대상 파일 · {selectedFiles.length}/{displayedFiles.length}</legend>
+                                <label className="rag-field">검색 범위
+                                    <select aria-label="검색 범위" value={scope} onChange={event => {
+                                        changeSelection([]);setScope(event.target.value as FileScope);
+                                    }}>
+                                        <option value="ROOM">채팅방 파일</option>
+                                        <option value="PROJECT" disabled={!rooms.find(room => room.id === roomId)?.projectId}>프로젝트 공용 파일</option>
+                                        <option value="ALL" disabled={!rooms.find(room => room.id === roomId)?.projectId}>통합 검색</option>
+                                    </select>
+                                </label>
                                 <div className="rag-actions">
-                                    <button type="button" disabled={filesLoading || files.length === 0} onClick={() => changeSelection(files.map(file => file.id))}>전체 선택</button>
+                                    <button type="button" disabled={filesLoading || displayedFiles.length === 0} onClick={() => changeSelection(displayedFiles.map(file => file.key))}>전체 선택</button>
                                     <button type="button" disabled={selectedFiles.length === 0} onClick={() => changeSelection([])}>전체 해제</button>
                                     <button type="button" disabled={filesLoading} onClick={() => void chooseRoom(roomId)}>파일 새로고침</button>
                                 </div>
                                 {filesLoading ? <p role="status" className="rag-empty">파일 목록을 불러오는 중...</p>
                                     : filesError ? <p role="alert" className="rag-error">{filesError}</p>
-                                        : files.length === 0 ? <p className="rag-empty">업로드된 파일이 없습니다.</p>
+                                        : displayedFiles.length === 0 ? <p className="rag-empty">허용된 파일이 없습니다.</p>
                                             : <div className="rag-file-list">
-                                                {files.map(file => (
-                                                    <label key={file.id} className="rag-file">
-                                                        <input type="checkbox" checked={selectedFiles.includes(file.id)} onChange={event => changeSelection(event.target.checked
-                                                            ? [...selectedFiles, file.id] : selectedFiles.filter(id => id !== file.id))} />
+                                                {displayedFiles.map(file => (
+                                                    <label key={file.key} className="rag-file">
+                                                        <input type="checkbox" checked={selectedFiles.includes(file.key)} onChange={event => changeSelection(event.target.checked
+                                                            ? [...selectedFiles, file.key] : selectedFiles.filter(id => id !== file.key))} />
                                                         <span>{file.originalName}</span>
-                                                        <small>{file.extension?.toUpperCase()} · {file.status}</small>
+                                                        <small>{file.scope === "PROJECT" ? "📁 프로젝트" : "채팅방"} · {file.extension?.toUpperCase()} · {file.status}</small>
                                                     </label>
                                                 ))}
                                             </div>}

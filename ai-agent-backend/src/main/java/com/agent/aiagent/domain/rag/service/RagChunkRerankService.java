@@ -35,6 +35,14 @@ public class RagChunkRerankService {
             List<RetrievedChunk> candidates,
             int topK
     ) {
+        // Project evidence must enter through the consent-checked overload.
+        if (candidates != null && candidates.stream().anyMatch(c -> "PROJECT".equals(c.chunk().scope()))) {
+            return limitCandidates(candidates, topK);
+        }
+        return rerank(question, candidates, topK, null);
+    }
+
+    public List<RetrievedChunk> rerank(String question, List<RetrievedChunk> candidates, int topK, String selectedModelId) {
         if (!StringUtils.hasText(question)) {
             return limitCandidates(
                     candidates,
@@ -71,7 +79,7 @@ public class RagChunkRerankService {
                                     ChatModelType.TEXT,
                                     messages,
                                     List.of()
-                            ).withUsageType(UsageType.RERANKING)
+                            ).withSelectedModelId(selectedModelId).withUsageType(UsageType.RERANKING)
                     ).content();
 
             if ("NONE".equalsIgnoreCase(response == null ? "" : response.strip())) {
@@ -135,7 +143,7 @@ public class RagChunkRerankService {
                     .append("]\n");
 
             candidatePrompt.append("파일 ID: ")
-                    .append(candidate.chunk().getFileId())
+                    .append(candidate.chunk().fileKey())
                     .append("\n");
 
             candidatePrompt.append("Chunk 번호: ")

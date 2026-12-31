@@ -70,6 +70,7 @@ public class ChatOrchestrator {
             ChatRequest request
     ) {
         ChatPersonaService.Lease lease = chatPersonaService.begin(request.getRoomId());
+        request.setProjectRagSnapshot(lease.projectId(), lease.projectRagEnabled(), lease.projectRagConsent());
         SseEmitter emitter;
         try {
             emitter = chatStreamingExecutor.createEmitter();

@@ -29,6 +29,28 @@ public class ChatRequest {
     @com.fasterxml.jackson.annotation.JsonIgnore
     private boolean autoTitleSuppressed;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String ragProjectId;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean projectRagEnabled;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean projectRagConsent;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private List<com.agent.aiagent.domain.rag.model.ChatSource> projectRagSources = List.of();
+
+    public void setProjectRagSnapshot(String id, boolean enabled, boolean consent) {
+        ragProjectId = id;
+        projectRagEnabled = enabled;
+        projectRagConsent = consent;
+    }
+
+    public void recordProjectRagSources(List<com.agent.aiagent.domain.rag.model.ChatSource> sources) {
+        projectRagSources = sources.stream().filter(com.agent.aiagent.domain.rag.model.ChatSource::projectSource).toList();
+        if (!projectRagSources.isEmpty()) suppressAutoTitle();
+    }
+
+    public boolean usedProjectRag() { return !projectRagSources.isEmpty(); }
+
     public void suppressAutoTitle() {
         autoTitleSuppressed = true;
     }

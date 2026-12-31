@@ -233,7 +233,7 @@ class Pr18HybridSearchBaseline {
         return selected;
     }
 
-    private static String contentKey(ChatFileChunk chunk) {
+    private static String contentKey(com.agent.aiagent.domain.rag.model.RagChunk chunk) {
         return chunk.getFileId() + "\u0000" + chunk.getStartMillis() + "\u0000" + chunk.getEndMillis()
                 + "\u0000" + chunk.getContent().strip().replaceAll("\\s+", " ");
     }
