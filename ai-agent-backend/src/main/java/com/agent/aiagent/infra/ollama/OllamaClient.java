@@ -84,6 +84,9 @@ public class OllamaClient {
                 )
                 .bodyToFlux(OllamaChatResponse.class)
                 .doOnNext(value -> observeChat(usage, value))
+                .doOnComplete(() -> usage.finish(reactor.core.publisher.SignalType.ON_COMPLETE))
+                .doOnError(error -> usage.finish(reactor.core.publisher.SignalType.ON_ERROR))
+                .doOnCancel(() -> usage.finish(reactor.core.publisher.SignalType.CANCEL))
                 .doFinally(usage::finish);
         });
     }

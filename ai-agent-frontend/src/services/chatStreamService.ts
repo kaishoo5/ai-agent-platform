@@ -15,6 +15,7 @@ interface ChatStreamRequest {
 }
 
 export class ChatModelStreamError extends Error {}
+export class ChatBudgetBlockedError extends ChatModelStreamError {}
 
 export type AgentStepStatus =
     | "running"
@@ -207,6 +208,11 @@ export async function streamChat(
                     );
 
                     continue;
+                }
+
+                if (eventName === "budget_blocked" && data) {
+                    const message: unknown = JSON.parse(data);
+                    throw new ChatBudgetBlockedError(typeof message === "string" ? message : "AI 비용 한도에 의해 차단되었습니다.");
                 }
 
                 if (eventName === "model_error" && data) {

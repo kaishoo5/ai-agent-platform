@@ -1,6 +1,7 @@
 package com.agent.aiagent.domain.file.service;
 
 import com.agent.aiagent.domain.usage.UsageContext;
+import com.agent.aiagent.domain.usage.BudgetBlockedException;
 
 import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
@@ -171,7 +172,7 @@ public class ChatFileAnalysisService {
             fileAnalysisProgressService.failed(
                     fileId,
                     "file_analysis",
-                    "파일 분석 실패"
+                    exception instanceof BudgetBlockedException ? exception.getMessage() : "파일 분석 실패"
             );
 
             log.error(
