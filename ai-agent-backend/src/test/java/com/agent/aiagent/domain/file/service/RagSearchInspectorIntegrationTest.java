@@ -118,6 +118,32 @@ class RagSearchInspectorIntegrationTest {
         verifyNoInteractions(embedding, model);
     }
 
+    @Test
+    void compareEndpointSharesEmbeddingAndRejectsForeignFilesBeforeCallingIt() throws Exception {
+        ChatRoom room = rooms.saveAndFlush(new ChatRoom("compare"));
+        ChatRoom other = rooms.saveAndFlush(new ChatRoom("not selected"));
+        ChatFile doc = file(room, "report.txt", "txt");
+        ChatFile foreign = file(other, "private.txt", "txt");
+        chunk(doc, 0, "Java 25", null, null);
+        chunk(foreign, 0, "Java 25 private content", null, null);
+        when(embedding.embed(List.of("Java 25"))).thenReturn(List.of(List.of(1.0, 0.0)));
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        var invalid = new RagSearchInspectorRequest(room.getId(), List.of(foreign.getId()), "Java 25", 5, null);
+        mvc.perform(post("/api/rag/compare").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(invalid)))
+                .andExpect(status().isNotFound());
+        verifyNoInteractions(embedding);
+        var request = new RagSearchInspectorRequest(room.getId(), List.of(doc.getId()), "Java 25", 5, null);
+        String response = mvc.perform(post("/api/rag/compare").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.results.length()").value(3))
+                .andExpect(jsonPath("$.results[0].mode").value("HYBRID"))
+                .andExpect(jsonPath("$.results[1].mode").value("VECTOR"))
+                .andExpect(jsonPath("$.results[2].mode").value("KEYWORD"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(response).doesNotContain("private content", "storedPath", "private-path", "embedding\":");
+        verify(embedding).embed(List.of("Java 25"));
+        verifyNoInteractions(model);
+    }
+
     private ChatFile file(ChatRoom room, String name, String extension) {
         ChatFile file = new ChatFile(room.getId(), name, "stored", "/private-path/stored", "application/octet-stream", extension, 10);
         file.markCompleted();

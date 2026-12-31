@@ -257,3 +257,33 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+.rag-compare-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.rag-compare-column {
+    padding: 12px;
+}
+
+.rag-compare-hit {
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid var(--theme-border-soft);
+    border-radius: 8px;
+}
+
+.rag-compare-score {
+    color: var(--theme-text);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    margin: 8px 0;
+}
+
+@media (max-width: 1050px) {
+    .rag-compare-grid {
+        grid-template-columns: 1fr;
+    }
+}

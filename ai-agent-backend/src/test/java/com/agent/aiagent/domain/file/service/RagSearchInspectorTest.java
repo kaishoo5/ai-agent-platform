@@ -113,6 +113,65 @@ class RagSearchInspectorTest {
         verifyNoInteractions(embedding);
     }
 
+    @Test
+    void allModesUseExactlyOneScopedReadOneQuestionEmbeddingAndOneStoredDecodePerChunk() {
+        corpus();
+        when(embedding.embed(List.of(QUESTION))).thenReturn(List.of(List.of(1.0, 0.0)));
+        RagSearchComparison comparison = engine.compare("room", FILES, QUESTION, 5);
+        verify(chunks, times(1)).findAllByRoomIdAndFileIdInOrderByFileIdAscChunkIndexAsc("room", FILES);
+        verify(embedding, times(1)).embed(List.of(QUESTION));
+        verify(converter, times(6)).deserialize(anyString());
+        assertThat(comparison.results().keySet()).containsExactly(RagSearchMode.HYBRID, RagSearchMode.VECTOR, RagSearchMode.KEYWORD);
+        assertThat(comparison.sharedMillis()).isGreaterThanOrEqualTo(comparison.embeddingMillis());
+        assertThat(comparison.totalMillis()).isGreaterThanOrEqualTo(comparison.sharedMillis());
+        for (RagSearchMode mode : comparison.results().keySet()) {
+            var independent = engine.inspect("room", FILES, QUESTION, 5, mode);
+            assertThat(comparison.results().get(mode).hits()).containsExactlyElementsOf(independent.hits());
+        }
+        assertThat(comparison.results().get(RagSearchMode.VECTOR).hits()).extracting(hit -> hit.chunk().getId()).contains("semantic");
+        assertThat(comparison.results().get(RagSearchMode.HYBRID).hits()).extracting(hit -> hit.chunk().getId()).doesNotContain("semantic");
+        assertThat(comparison.results().get(RagSearchMode.KEYWORD).diagnostics().embeddingMillis()).isNull();
+    }
+
+    @Test
+    void compareFallbackStillReturnsIndependentKeywordResultsWithOneFailedCall() {
+        corpus();
+        when(embedding.embed(List.of(QUESTION))).thenThrow(new IllegalStateException("offline"));
+        var comparison = engine.compare("room", FILES, QUESTION, 5);
+        verify(chunks).findAllByRoomIdAndFileIdInOrderByFileIdAscChunkIndexAsc("room", FILES);
+        verify(embedding).embed(List.of(QUESTION));
+        verifyNoInteractions(converter);
+        assertThat(comparison.results().get(RagSearchMode.HYBRID).diagnostics().fallback()).isTrue();
+        assertThat(comparison.results().get(RagSearchMode.VECTOR).hits()).isEmpty();
+        assertThat(comparison.results().get(RagSearchMode.KEYWORD).hits()).isNotEmpty();
+    }
+
+    @Test
+    void numericGuardRejectsWrongVersionButKeepsMultipleVersionAndRangeEvidence() {
+        when(chunks.findAllByRoomIdAndFileIdInOrderByFileIdAscChunkIndexAsc("room", FILES)).thenReturn(List.of(
+                chunk("old", "room", "a", 0, "Spring Boot 4.1.0 Java 21", "[1,0]", null, null),
+                chunk("new", "room", "b", 0, "Spring Boot 4.1.4 Java 25", "[1,0]", null, null)));
+        when(embedding.embed(anyList())).thenReturn(List.of(List.of(1.0, 0.0)));
+        assertThat(engine.search("room", FILES, "Spring Boot 9.9.9", 5)).isEmpty();
+        assertThat(engine.search("room", FILES, "Spring Boot 4.1.4", 5)).extracting(hit -> hit.chunk().getId()).containsExactly("new");
+        assertThat(engine.search("room", FILES, "Java 21과 Java 25 비교", 5)).extracting(hit -> hit.chunk().getId()).containsExactlyInAnyOrder("old", "new");
+        assertThat(engine.search("room", FILES, "Java 21 이상", 5)).extracting(hit -> hit.chunk().getId()).containsExactlyInAnyOrder("old", "new");
+        assertThat(engine.inspect("room", FILES, "Spring Boot 9.9.9", 5, RagSearchMode.VECTOR).hits()).hasSize(2);
+    }
+
+    @Test
+    void boundedPartialMatchIsLowerThanExactAndDoesNotConfuseNumericIdentifiers() {
+        var exact = RagKeywordMatcher.match(RagKeywordMatcher.query("ERR_CONNECTION"), RagKeywordMatcher.document("ERR_CONNECTION"));
+        var partial = RagKeywordMatcher.match(RagKeywordMatcher.query("ERR_CONNECTION"), RagKeywordMatcher.document("ERR_CONNECTION_RESET"));
+        assertThat(partial.coverage()).isGreaterThanOrEqualTo(.5);
+        assertThat(partial.score()).isLessThan(exact.score());
+        assertThat(RagKeywordMatcher.match(RagKeywordMatcher.query("connect"), RagKeywordMatcher.document("disconnected")).coverage()).isZero();
+        assertThat(RagKeywordMatcher.match(RagKeywordMatcher.query("HTTP 401"), RagKeywordMatcher.document("HTTP 403")).numericCompatible()).isFalse();
+        assertThat(RagKeywordMatcher.match(RagKeywordMatcher.query("2025년"), RagKeywordMatcher.document("2025원")).numericCompatible()).isFalse();
+        assertThat(RagKeywordMatcher.match(RagKeywordMatcher.query("get_user_by_id"), RagKeywordMatcher.document("public User getUserById()")).coverage()).isGreaterThanOrEqualTo(.5);
+        assertThat(RagKeywordMatcher.match(RagKeywordMatcher.query("검색 품질"), RagKeywordMatcher.document("검색품질")).coverage()).isGreaterThanOrEqualTo(.5);
+    }
+
     private void corpus() {
         when(chunks.findAllByRoomIdAndFileIdInOrderByFileIdAscChunkIndexAsc("room", FILES)).thenReturn(List.of(
                 chunk("exact", "room", "a", 0, "Java 25", "[1,0]", null, null),
