@@ -14,6 +14,7 @@ import {useChatStore} from "../../store/chatStore";
 import type {ChatMessage} from "../../types/chat";
 import ChatVideoPlayer from "./ChatVideoPlayer";
 import ChatVideoPresetSelector from "./ChatVideoPresetSelector";
+import {usePromptTemplatePicker} from "./usePromptTemplatePicker";
 
 const MAX_FILE_COUNT = 5;
 
@@ -270,6 +271,24 @@ function ChatInput() {
         (state) => state.generatingRoomId,
     );
 
+    const focusInput = () => {
+        requestAnimationFrame(() => inputRef.current?.focus());
+    };
+
+    const templatePicker = usePromptTemplatePicker(activeRoomId, isGenerating, input, (text) => {
+        setInput(text);
+        requestAnimationFrame(() => {
+            const textarea = inputRef.current;
+            if (textarea) {
+                textarea.style.height = "auto";
+                textarea.style.height = `${Math.min(textarea.scrollHeight, 180)}px`;
+                textarea.setSelectionRange(text.length, text.length);
+            }
+        });
+    }, focusInput);
+
+    const composingRef = useRef(false);
+
     const isActiveRoomGenerating =
         isGenerating
         && generatingRoomId === activeRoomId;
@@ -412,6 +431,8 @@ function ChatInput() {
         setInput(
             event.target.value,
         );
+
+        templatePicker.onInputChange(event.target.value, composingRef.current);
 
         const textarea =
             event.target;
@@ -864,6 +885,8 @@ function ChatInput() {
             return;
         }
 
+        templatePicker.reset();
+
         // 현재 전송의 옵션을 먼저 확보한다. 채팅방 전환이나 파일 분석이
         // 진행되는 도중 선택값이 바뀌어도 다른 프리셋으로 전송하지 않는다.
         const requestVideoStylePresetId =
@@ -1148,6 +1171,12 @@ function ChatInput() {
     const handleKeyDown = (
         event: KeyboardEvent<HTMLTextAreaElement>,
     ): void => {
+        if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+            return;
+        }
+        if (templatePicker.keyDown(event)) {
+            return;
+        }
         if (
             event.key === "Enter"
             && !event.shiftKey
@@ -1408,6 +1437,8 @@ function ChatInput() {
                     </div>
                 )}
 
+                {templatePicker.panel}
+                {templatePicker.modal}
                 <textarea
                     ref={inputRef}
                     className="chat-input"
@@ -1421,6 +1452,11 @@ function ChatInput() {
                     disabled={isGenerating}
                     onChange={handleChange}
                     onKeyDown={handleKeyDown}
+                    onCompositionStart={() => {composingRef.current = true;}}
+                    onCompositionEnd={(event) => {
+                        composingRef.current = false;
+                        templatePicker.onInputChange(event.currentTarget.value, false);
+                    }}
                     onPaste={handlePaste}
                 />
 
@@ -1485,6 +1521,13 @@ function ChatInput() {
                                     ? "업로드 중..."
                                     : "영상 업로드"}
                             </span>
+                        </button>
+
+                        <button type="button" className="composer-icon-button prompt-template-toggle"
+                            disabled={isGenerating} aria-label="프롬프트 템플릿 열기"
+                            title="프롬프트 템플릿 (/)" aria-expanded={templatePicker.open}
+                            onClick={templatePicker.toggle}>
+                            /
                         </button>
 
                         <span className="composer-file-hint">
