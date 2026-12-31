@@ -45,6 +45,7 @@ public class SourcePreviewService {
     private final ProjectSharedChunkRepository projectChunks;
     private final ProjectSharedFileService projectFileService;
 
+    @Transactional
     public SourcePreviewResponse preview(String roomId, String messageId, int sourceIndex, Integer chunkIndex) {
         if (sourceIndex < 0 || (chunkIndex != null && chunkIndex < 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "출처 위치가 올바르지 않습니다.");
@@ -111,7 +112,7 @@ public class SourcePreviewService {
     }
 
     private ProjectSharedFile requireProjectFile(String roomId, ChatSource source) {
-        var room = rooms.findById(roomId).orElseThrow(SourcePreviewService::missingSource);
+        var room = rooms.findForTitleUpdate(roomId).orElseThrow(SourcePreviewService::missingSource);
         if (source.projectId() == null || !source.projectId().equals(room.getProjectId())) throw missingSource();
         return projectFiles.findByIdAndProjectId(source.fileId(), source.projectId())
                 .filter(f -> f.getStatus() != ProjectSharedFile.Status.DELETE_PENDING && f.getAnalyzedAt() != null)
@@ -144,6 +145,7 @@ public class SourcePreviewService {
                 video, selected.getStartMillis(), selected.getEndMillis(), playable);
     }
 
+    @Transactional
     public Resource projectStream(String roomId, String messageId, int sourceIndex) {
         if (sourceIndex < 0) throw missingSource();
         ChatMessage message = messages.findByIdAndRoomId(messageId, roomId)

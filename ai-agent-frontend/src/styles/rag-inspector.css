@@ -248,10 +248,18 @@
         grid-template-columns: 1fr;
     }
     .rag-file {
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 4px 8px;
     }
-    .rag-file small {
-        margin-left: 22px;
+    .rag-file input {
+        grid-row: span 2;
+        align-self: start;
+    }
+    .rag-file span, .rag-file small {
+        grid-column: 2;
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
     .rag-metrics {
         grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -31,8 +31,8 @@ public class ProjectUnifiedRagService {
     private final RagChunkRerankService reranker;
     private final ModelSettingsService models;
 
-    public static final int MAX_FILE_CONTENT_LENGTH = 20_000;
-    public static final int MAX_TOTAL_CONTENT_LENGTH = 60_000;
+    private static final int MAX_FILE_CONTENT_LENGTH = com.agent.aiagent.domain.file.service.FilePromptBuilder.MAX_FILE_CONTENT_LENGTH;
+    private static final int MAX_TOTAL_CONTENT_LENGTH = com.agent.aiagent.domain.file.service.FilePromptBuilder.MAX_TOTAL_CONTENT_LENGTH;
     private static final int FINAL_TOP_K = 5;
 
     /**
@@ -44,6 +44,7 @@ public class ProjectUnifiedRagService {
         var snapshot = context.projectScope();
         String scope = ProjectRagAccess.scope(requestedScope, snapshot == null ? null : snapshot.question());
         if ("ROOM".equals(scope)) return null;
+        if (snapshot != null && ProjectRagAccess.explicitlyNotRetrieval(snapshot.question())) return null;
         if (snapshot == null || snapshot.projectId() == null) {
             return "PROJECT".equals(scope) ? ToolResult.failure("현재 프로젝트 공용 파일에 접근할 수 없습니다.") : null;
         }
@@ -67,6 +68,10 @@ public class ProjectUnifiedRagService {
             return "PROJECT".equals(scope) || context.fileIds().isEmpty()
                     ? ToolResult.failure("현재 프로젝트에 분석 완료된 공용 파일이 없습니다.") : null;
         }
+        if (!snapshot.lookupClaim().compareAndSet(false, true)) {
+            return ToolResult.failure("이 요청에서 이미 통합 검색이 실행되었습니다. 기존 검색 결과를 사용하세요.");
+        }
+        long started = System.nanoTime();
         List<RagChunk> candidates = projectChunks.searchCandidates(snapshot.projectId(),
                 permittedProject.stream().map(ProjectSharedFile::getId).toList()).stream()
                 .map(chunk -> (RagChunk) new RagChunk.Project(snapshot.projectId(), chunk)).toList();
@@ -125,8 +130,8 @@ public class ProjectUnifiedRagService {
                     : new ChatSource(chunk.getFileId(), name, extension, chunk.getChunkIndex(),
                     chunk.getStartMillis(), chunk.getEndMillis(), chunk.getId()));
         }
-        log.debug("Unified RAG roomFiles={}, projectFiles={}, ranked={}, included={}", permittedRoom.size(),
-                permittedProject.size(), ranked.size(), sources.size());
+        log.debug("Unified RAG roomFiles={}, projectFiles={}, ranked={}, included={}, millis={}", permittedRoom.size(),
+                permittedProject.size(), ranked.size(), sources.size(), (System.nanoTime() - started) / 1_000_000.0);
         if (sources.isEmpty()) return ToolResult.failure("허용된 파일 범위에서 관련 원문을 찾지 못했습니다.");
         return ToolResult.success(content.toString(), Map.of("ragSources", List.copyOf(sources), "unifiedRag", true));
     }

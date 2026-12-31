@@ -21,6 +21,15 @@ public final class ProjectRagAccess {
         return "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "::1".equals(host);
     }
 
+    public static boolean explicitlyNotRetrieval(String question) {
+        if (question == null) return false;
+        String q = question.strip().toLowerCase(Locale.ROOT);
+        return q.matches("(안녕|안녕하세요|반가워|반갑습니다|고마워|감사합니다|hi|hello|thanks)[!?.\\s]*")
+                || q.matches("[0-9+*/().%\\s-]+")
+                || q.contains("웹에서만") || q.contains("웹 검색만") || q.contains("web only")
+                || q.matches("(?s).*프로젝트 (공용 )?파일 (업로드|삭제|관리)(해줘|방법| 화면| 버튼|\\s)*[.!?]*");
+    }
+
     /** Explicit user scope is a restriction; LLM extraction handles less literal requests. */
     public static String scope(String requested, String question) {
         String q = question == null ? "" : question.toLowerCase(Locale.ROOT);

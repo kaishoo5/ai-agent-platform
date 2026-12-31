@@ -51,12 +51,14 @@ public class RagSearchInspectorService {
     }
 
     public RagSearchComparisonResponse compare(RagSearchInspectorRequest request) {
+        long started = System.nanoTime();
         int topK = request.topK() == null ? 5 : request.topK();
         Permitted permitted = validate(request, topK);
+        double prefetchMillis = (System.nanoTime() - started) / 1_000_000.0;
         RagSearchComparison comparison = permitted.projectChunks().isEmpty()
                 ? search.compare(request.roomId(), request.fileIds(), request.question().strip(), topK)
                 : search.compareCombined(request.roomId(), request.fileIds(), permitted.projectChunks(), request.question().strip(), topK);
-        return new RagSearchComparisonResponse(comparison.sharedMillis(), comparison.embeddingMillis(), comparison.totalMillis(),
+        return new RagSearchComparisonResponse(comparison.sharedMillis() + prefetchMillis, comparison.embeddingMillis(), comparison.totalMillis() + prefetchMillis,
                 comparison.results().entrySet().stream().map(entry -> response(entry.getKey(), entry.getValue(), permitted)).toList());
     }
 

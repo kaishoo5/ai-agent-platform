@@ -16,7 +16,12 @@ public record ToolExecutionContext(
                         : List.copyOf(fileIds);
     }
 
-    public record ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question) {}
+    public record ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question,
+                               java.util.concurrent.atomic.AtomicBoolean lookupClaim) {
+        public ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question) {
+            this(projectId, enabled, consent, modelId, question, new java.util.concurrent.atomic.AtomicBoolean());
+        }
+    }
 
     public ToolExecutionContext(String roomId, List<String> fileIds, String videoStylePresetId) {
         this(roomId, fileIds, videoStylePresetId, null);

@@ -152,6 +152,27 @@ class ProjectUnifiedRagIntegrationTest {
     }
 
     @Test
+    void explicitSelectionSettingsAndConsentResetAndNoRepeatedQuery() {
+        var a = project(); var b = project(); var room = room(a);
+        projectFile(a, "환불 정책", "txt");
+        when(embedding.embed(List.of("환불 정책"))).thenReturn(List.of(List.of(1.0, 0.0)));
+        when(models.getTextModel()).thenReturn("gemini:fixture");
+        var scope = ctx(room, List.of(), "ollama:fixture", false);
+        assertThat(service.search(scope, "환불 정책", "PROJECT", null, null).success()).isTrue();
+        assertThat(service.search(scope, "환불 정책", "PROJECT", null, null).success()).isFalse();
+        verify(embedding, times(1)).embed(List.of("환불 정책"));
+        assertThat(com.agent.aiagent.domain.rag.service.ProjectRagAccess.explicitlyNotRetrieval("안녕하세요!")).isTrue();
+        assertThat(com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope("ALL", "방금 첨부한 파일만 분석해줘")).isEqualTo("ROOM");
+        assertThat(com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope("ALL", "프로젝트 파일 전체에서 검색해줘")).isEqualTo("PROJECT");
+        assertThat(room.projectRagEnabled()).isTrue();
+        room.updateProjectRag(true, true);
+        rooms.saveAndFlush(room);
+        assertThat(room.projectRagConsent()).isTrue();
+        rooms.moveProject(room.getId(), b.getId());em.flush();em.clear();
+        assertThat(rooms.findById(room.getId()).orElseThrow().projectRagConsent()).isFalse();
+    }
+
+    @Test
     void storedProjectSourceCannotBeReusedAfterReanalysisOrMoveAndHistoryIsIsolated() {
         var a = project(); var b = project(); var room = room(a);
         var file = projectFile(a, "기밀 원문", "txt");
