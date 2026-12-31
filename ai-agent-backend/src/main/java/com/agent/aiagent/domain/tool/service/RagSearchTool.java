@@ -64,6 +64,9 @@ public class RagSearchTool implements AgentTool {
                     프로젝트 파일은 서버 설정과 외부 전송 동의로 허용된 경우만 검색합니다.
                     scope=ALL(기본)은 통합, ROOM은 현재 첨부파일만, PROJECT는 프로젝트 공용 파일만 검색합니다.
                     프로젝트 관련 자료가 필요한 질문에만 사용하세요. 공용 파일은 검색 전용이며 편집/생성 대상이 아닙니다.
+                    프로젝트 공용 파일에서 여러 사실을 찾는 것만 요청한 경우 standaloneSearch=true로 지정하세요.
+                    별도의 질문, 웹 검색, 첨부파일 검색, 계산, 생성 등 다른 작업도 요청한 경우 반드시 false로 지정하세요.
+                    이 값은 추가 작업이 없는 경우에만 검색 불가 안내를 바로 반환하기 위한 힌트이며, 검색 권한은 서버에서 검증합니다.
 
                     query에는 fileId, 파일 ID, UUID 같은 파일 식별자를 넣지 마세요.
                     첨부된 파일의 범위는 시스템이 자동으로 결정합니다.
@@ -109,6 +112,7 @@ public class RagSearchTool implements AgentTool {
                                     false
                             ),
                             "scope", new ToolParameter("string", "ALL, ROOM, PROJECT 중 명시된 검색 범위. 기본 ALL.", false),
+                            "standaloneSearch", new ToolParameter("boolean", "프로젝트 파일 검색 외에 독립적으로 처리해야 할 요청이 전혀 없는 경우만 true.", false),
                             "fullVideo",
                             new ToolParameter("boolean", "영상 전체의 시간순 텍스트 요약을 Java에서 일괄 처리할 때 true. 한 번만 호출합니다.", false)
                     )

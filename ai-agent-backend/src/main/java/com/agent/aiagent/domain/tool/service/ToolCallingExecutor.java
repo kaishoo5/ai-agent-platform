@@ -810,6 +810,22 @@ public class ToolCallingExecutor {
                 );
             }
 
+            // A terminal result alone is insufficient: preserve compound requests, prior
+            // evidence and every other Tool. Only finish a clearly standalone project lookup.
+            if (firstRound && response.completedNormally() && !successfulToolResult
+                    && safeSources.isEmpty() && videoResults.isEmpty()
+                    && response.toolCalls().size() == 1 && toolResults.size() == 1
+                    && ATTACHMENT_SEARCH_TOOL_NAME.equals(response.toolCalls().getFirst().name())
+                    && !Boolean.FALSE.equals(response.toolCalls().getFirst().arguments().get("standaloneSearch"))
+                    && com.agent.aiagent.domain.rag.service.ProjectRagAccess.singleProjectLookup(originalQuestion)
+                    && toolResults.getFirst() != null && !toolResults.getFirst().success()
+                    && toolResults.getFirst().failureReason().scopeBlocked()) {
+                request.suppressMemoryExtraction();
+                return chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                        terminalProjectSearchMessage(toolResults.getFirst(), projectScope),
+                        videoResults, safeSources);
+            }
+
             if (presetLookup) {
 
                 // 저장된 조회 결과를 그대로 반환한다. 임의의 이름 선택이나 추가 LLM 호출을 하지 않는다.
@@ -3095,6 +3111,18 @@ public class ToolCallingExecutor {
         return List.copyOf(
                 results
         );
+    }
+
+    private String terminalProjectSearchMessage(ToolResult result, ToolExecutionContext.ProjectScope projectScope) {
+        return switch (result.failureReason()) {
+            case PROJECT_ACCESS_DENIED -> projectScope == null
+                    ? "현재 채팅방은 프로젝트에 소속되어 있지 않아 프로젝트 공용 파일을 검색할 수 없습니다. 프로젝트 소속 채팅방에서 다시 질문해주세요."
+                    : "현재 채팅방에서 해당 프로젝트 공용 파일에 접근할 수 없습니다. 프로젝트 소속을 확인해 주세요.";
+            case PROJECT_RAG_DISABLED -> "현재 채팅방에서 프로젝트 파일 참고 기능이 꺼져 있습니다.";
+            case EXTERNAL_CONSENT_REQUIRED -> "프로젝트 공용 파일 검색을 위해 외부 전송 동의가 필요합니다.";
+            case NO_ANALYZED_FILES -> "현재 프로젝트에 분석이 완료된 공용 파일이 없습니다.";
+            default -> result.failureReason().safeMessage();
+        };
     }
 
     private String getStringArgument(

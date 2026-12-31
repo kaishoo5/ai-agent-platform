@@ -73,6 +73,20 @@ class ChatAutoTitleServiceTest {
     }
 
     @Test
+    void directToolNoticeUsesQuestionOnlyAndFallsBackWhenTitleModelFails() {
+        when(request.isToolUsed()).thenReturn(true);
+        when(request.getMessages()).thenReturn(List.of(message("user", "프로젝트 공용 파일에서 코드명 찾아줘")));
+        when(provider.chatOnce(any())).thenThrow(new ChatModelFailure("temporary fixture error"));
+        service.afterReply(request, "현재 채팅방은 프로젝트에 소속되어 있지 않습니다.");
+        assertThat(tasks).hasSize(1);
+        tasks.getFirst().run();
+        var capture = ArgumentCaptor.forClass(ChatModelRequest.class);
+        verify(provider).chatOnce(capture.capture());
+        assertThat(capture.getValue().messages().getLast().getContent()).isEqualTo("Question:\n프로젝트 공용 파일에서 코드명 찾아줘");
+        verify(rooms).finishAutoTitle("room", "프로젝트 공용 파일에서 코드명 찾아줘");
+    }
+
+    @Test
     void budgetDeniedTitleUsesQuestionFallbackWithoutFailingCompletedReply() {
         when(provider.chatOnce(any())).thenThrow(new com.agent.aiagent.domain.usage.BudgetBlockedException("budget fixture"));
         service.afterReply(request, "이미 완료된 답변");
