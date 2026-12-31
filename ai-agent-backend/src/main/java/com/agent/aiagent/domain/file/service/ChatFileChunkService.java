@@ -1,6 +1,7 @@
 package com.agent.aiagent.domain.file.service;
 
 import com.agent.aiagent.domain.file.entity.ChatFile;
+import com.agent.aiagent.domain.file.entity.FileAnalysisSource;
 import com.agent.aiagent.domain.file.entity.ChatFileChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
 import com.agent.aiagent.domain.file.service.extractor.FileContentExtractorManager;
@@ -38,24 +39,7 @@ public class ChatFileChunkService {
     public void saveChunks(
             ChatFile chatFile
     ) {
-        String fileContent =
-                fileContentExtractorManager.extract(
-                        chatFile
-                );
-
-        boolean codeArchive =
-                "zip".equalsIgnoreCase(
-                        chatFile.getExtension()
-                );
-
-        List<String> chunks =
-                codeArchive
-                        ? codeFileChunkService.split(
-                        fileContent
-                )
-                        : fileChunkService.split(
-                        fileContent
-                );
+        List<String> chunks = documentContents(chatFile);
 
         if (chunks.isEmpty()) {
             log.info(
@@ -67,14 +51,7 @@ public class ChatFileChunkService {
             return;
         }
 
-        List<List<Double>> embeddings =
-                codeArchive
-                        ? embedCodeChunks(
-                        chunks
-                )
-                        : embeddingProvider.embed(
-                        chunks
-                );
+        List<List<Double>> embeddings = embedDocumentContents(chatFile, chunks);
 
         if (embeddings.size() != chunks.size()) {
             throw new IllegalStateException(
@@ -142,6 +119,17 @@ public class ChatFileChunkService {
                 chatFile.getExtension(),
                 entities.size()
         );
+    }
+
+    List<String> documentContents(FileAnalysisSource file) {
+        String content = fileContentExtractorManager.extract(file);
+        return "zip".equalsIgnoreCase(file.getExtension())
+                ? codeFileChunkService.split(content) : fileChunkService.split(content);
+    }
+
+    List<List<Double>> embedDocumentContents(FileAnalysisSource file, List<String> chunks) {
+        return "zip".equalsIgnoreCase(file.getExtension())
+                ? embedCodeChunks(chunks) : embeddingProvider.embed(chunks);
     }
 
     private List<List<Double>> embedCodeChunks(
@@ -376,7 +364,7 @@ public class ChatFileChunkService {
                 chatFile.getId(), segmentIndex, startMillis, endMillis);
     }
 
-    private List<VideoTranscriptSegment> mergeVideoTranscriptSegments(
+    List<VideoTranscriptSegment> mergeVideoTranscriptSegments(
             List<VideoTranscriptSegment> segments
     ) {
         List<VideoTranscriptSegment> mergedSegments =
@@ -471,7 +459,7 @@ public class ChatFileChunkService {
         return mergedSegments;
     }
 
-    private List<List<Double>> embedVideoContents(
+    List<List<Double>> embedVideoContents(
             List<String> contents
     ) {
         List<List<Double>> embeddings =

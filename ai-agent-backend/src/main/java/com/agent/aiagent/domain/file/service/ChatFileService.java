@@ -206,7 +206,7 @@ public class ChatFileService {
         );
     }
 
-    private void validateFile(
+    static void validateFile(
             MultipartFile file
     ) {
         if (
@@ -261,7 +261,7 @@ public class ChatFileService {
         }
     }
 
-    private boolean isVideo(
+    static boolean isVideo(
             String extension
     ) {
         return VIDEO_EXTENSIONS.contains(
@@ -269,7 +269,7 @@ public class ChatFileService {
         );
     }
 
-    private String getExtension(
+    static String getExtension(
             String filename
     ) {
         int extensionIndex =
@@ -304,6 +304,12 @@ public class ChatFileService {
                     path
             );
         } catch (IOException ignored) {
+        }
+    }
+
+    public void requireChatFile(String fileId) {
+        if (!chatFileRepository.existsById(fileId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방 파일을 찾을 수 없습니다.");
         }
     }
 

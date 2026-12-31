@@ -11,6 +11,7 @@ export interface ChatProjectDraft {
 export interface ChatProject extends ChatProjectDraft {
     id: string;
     roomCount: number;
+    sharedFileCount?: number;
     createdAt: string;
     updatedAt: string;
     lastActivityAt: string;

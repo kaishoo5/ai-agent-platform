@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.usage.UsageContext;
 import com.agent.aiagent.domain.usage.BudgetBlockedException;
 
 import com.agent.aiagent.domain.file.entity.ChatFile;
+import com.agent.aiagent.domain.file.entity.FileAnalysisSource;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
 import com.agent.aiagent.domain.gemini.service.GeminiFileService;
 import com.agent.aiagent.domain.video.model.VideoFrame;
@@ -268,9 +269,20 @@ public class ChatFileAnalysisService {
     }
 
     private void analyzeVideoWithGemini(ChatFile chatFile) {
+        analyzeGeminiSegments(chatFile, true, (index, start, end, content) ->
+                chatFileChunkService.saveGeminiVideoSegmentChunk(chatFile, index, start, end, content));
+    }
+
+    @FunctionalInterface
+    interface GeminiSegmentConsumer {
+        void accept(int index, long startMillis, long endMillis, String content);
+    }
+
+    /** Shared Gemini upload and timed analysis; project files must not publish room-file progress. */
+    void analyzeGeminiSegments(FileAnalysisSource chatFile, boolean reportRoomProgress, GeminiSegmentConsumer consumer) {
         String fileId = chatFile.getId();
         cancellationManager.checkCancelled(fileId);
-        fileAnalysisProgressService.running(fileId, "gemini_upload", "Gemini 영상 업로드 중...");
+        if (reportRoomProgress) fileAnalysisProgressService.running(fileId, "gemini_upload", "Gemini 영상 업로드 중...");
 
         JsonNode uploaded = objectMapper.readTree(
                 geminiFileClient.upload(Path.of(chatFile.getStoredPath()))
@@ -281,7 +293,7 @@ public class ChatFileAnalysisService {
             throw new IllegalStateException("Gemini 파일 업로드 응답에 name 또는 uri가 없습니다.");
         }
 
-        fileAnalysisProgressService.running(fileId, "gemini_processing", "Gemini 영상 처리 대기 중...");
+        if (reportRoomProgress) fileAnalysisProgressService.running(fileId, "gemini_processing", "Gemini 영상 처리 대기 중...");
         boolean active = false;
         for (int attempt = 0; attempt < 240; attempt++) {
             cancellationManager.checkCancelled(fileId);
@@ -309,7 +321,7 @@ public class ChatFileAnalysisService {
         }
 
         cancellationManager.checkCancelled(fileId);
-        fileAnalysisProgressService.running(fileId, "gemini_analysis", "Gemini 영상 분석 중...");
+        if (reportRoomProgress) fileAnalysisProgressService.running(fileId, "gemini_analysis", "Gemini 영상 분석 중...");
         long durationSeconds = probeVideoDurationSeconds(Path.of(chatFile.getStoredPath()));
         int segmentCount = Math.toIntExact(
                 (durationSeconds + GEMINI_SEGMENT_SECONDS - 1) / GEMINI_SEGMENT_SECONDS
@@ -321,7 +333,7 @@ public class ChatFileAnalysisService {
             cancellationManager.checkCancelled(fileId);
             long startSeconds = segmentIndex * GEMINI_SEGMENT_SECONDS;
             long endSeconds = Math.min(durationSeconds, startSeconds + GEMINI_SEGMENT_SECONDS);
-            fileAnalysisProgressService.running(fileId, "gemini_analysis",
+            if (reportRoomProgress) fileAnalysisProgressService.running(fileId, "gemini_analysis",
                     "Gemini 영상 구간 분석 중... (" + (segmentIndex + 1) + "/" + segmentCount + ")");
 
             String prompt = "이 영상의 지정된 구간(" + formatVideoTime(startSeconds)
@@ -336,10 +348,7 @@ public class ChatFileAnalysisService {
                     fileUri, prompt, startSeconds, endSeconds
             ).content();
             cancellationManager.checkCancelled(fileId);
-            chatFileChunkService.saveGeminiVideoSegmentChunk(
-                    chatFile, segmentIndex, startSeconds * 1000L,
-                    endSeconds * 1000L, content
-            );
+            consumer.accept(segmentIndex, startSeconds * 1000L, endSeconds * 1000L, content);
             log.info("Gemini 구간 분석 완료. fileId={}, segment={}/{}, contentLength={}",
                     fileId, segmentIndex + 1, segmentCount, content.length());
 
@@ -352,7 +361,7 @@ public class ChatFileAnalysisService {
                 }
             }
         }
-        fileAnalysisProgressService.completed(fileId, "gemini_analysis", "Gemini 구간별 영상 분석 완료");
+        if (reportRoomProgress) fileAnalysisProgressService.completed(fileId, "gemini_analysis", "Gemini 구간별 영상 분석 완료");
         log.info("Gemini 영상 구간별 분석 및 청크 저장 완료. fileId={}, segmentCount={}",
                 fileId, segmentCount);
     }

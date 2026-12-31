@@ -12,7 +12,7 @@ import java.util.UUID;
 @Table(name = "chat_file")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class ChatFile {
+public class ChatFile implements FileAnalysisSource {
 
     @Id
     @Column(name = "id", length = 36)

@@ -77,6 +77,7 @@ export default function ChatProjectDialog({mode, onClose}: {mode: ProjectDialogM
     }
 
     const count = mode.kind === "delete" ? (initialized ? rooms.filter(r => r.projectId === mode.project.id).length : mode.project.roomCount) : 0;
+    const sharedCount = mode.kind === "delete" ? (projects.find(p => p.id === mode.project.id)?.sharedFileCount ?? mode.project.sharedFileCount ?? 0) : 0;
     const active = mode.kind === "delete" && rooms.some(r => r.projectId === mode.project.id && r.id === generatingRoom);
     const editing = mode.kind === "create" || mode.kind === "edit" || createForMove;
     const title = mode.kind === "delete" ? "프로젝트 삭제" : mode.kind === "edit" ? "프로젝트 수정"
@@ -87,9 +88,10 @@ export default function ChatProjectDialog({mode, onClose}: {mode: ProjectDialogM
         {mode.kind === "delete" ? <>
             <p><strong>{mode.project.name}</strong> 프로젝트를 삭제하시겠습니까?</p>
             <p>소속된 채팅방 {count}개는 일반 채팅으로 이동하며 대화 내용은 삭제되지 않습니다.</p>
+            {sharedCount > 0 && <p role="alert">공용 파일 {sharedCount}개를 먼저 삭제해 주세요.</p>}
             {active && <p role="alert">응답 생성 중인 채팅방이 있어 지금은 삭제할 수 없습니다.</p>}
             <footer><button type="button" disabled={busy} onClick={onClose}>취소</button>
-                <button type="button" className="project-danger" disabled={busy || active} onClick={() => void perform(() => useChatStore.getState().deleteProject(mode.project.id))}>삭제</button></footer>
+                <button type="button" className="project-danger" disabled={busy || active || sharedCount > 0} onClick={() => void perform(() => useChatStore.getState().deleteProject(mode.project.id))}>삭제</button></footer>
         </> : mode.kind === "move" && !createForMove ? <>
             <p>현재 소속: {projects.find(p => p.id === mode.room.projectId)?.name ?? "일반 채팅"}</p>
             <input type="search" autoFocus placeholder="프로젝트 검색" aria-label="프로젝트 검색" value={query} onChange={e => setQuery(e.target.value)} disabled={busy}/>

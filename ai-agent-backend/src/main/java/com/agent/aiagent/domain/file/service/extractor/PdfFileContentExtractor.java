@@ -1,6 +1,6 @@
 package com.agent.aiagent.domain.file.service.extractor;
 
-import com.agent.aiagent.domain.file.entity.ChatFile;
+import com.agent.aiagent.domain.file.entity.FileAnalysisSource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -24,7 +24,7 @@ public class PdfFileContentExtractor implements FileContentExtractor {
     }
 
     @Override
-    public String extract(ChatFile chatFile) {
+    public String extract(FileAnalysisSource chatFile) {
         Path filePath =
                 Path.of(chatFile.getStoredPath());
 
@@ -98,7 +98,7 @@ public class PdfFileContentExtractor implements FileContentExtractor {
     }
 
     private void validateDocument(
-            ChatFile chatFile,
+            FileAnalysisSource chatFile,
             PDDocument document
     ) {
         if (document.isEncrypted()) {

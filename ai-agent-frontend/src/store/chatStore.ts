@@ -78,6 +78,7 @@ interface ChatStore {
     projectError: string | null;
     projectBusy: boolean;
     loadProjects: () => Promise<void>;
+    setProjectFileCount: (id: string, count: number) => void;
     saveProject: (draft: ChatProjectDraft, id?: string) => Promise<ChatProject>;
     saveProjectAi: (id: string, draft: ChatProjectAiSettings) => Promise<ChatProjectAiSettings>;
     clearDeletedProjectPersona: (id: string) => void;
@@ -286,6 +287,12 @@ export const useChatStore = create<ChatStore>((
     projectsLoaded: false,
     projectError: null,
     projectBusy: false,
+
+    setProjectFileCount: (id, count) => {
+        if (get().projects.find(p => p.id === id)?.sharedFileCount === count) return;
+        projectRevision++;
+        set(state => ({projects: state.projects.map(p => p.id === id ? {...p, sharedFileCount: count} : p)}));
+    },
 
     loadProjects: async () => {
         if (projectLoad) return projectLoad;
