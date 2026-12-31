@@ -136,6 +136,7 @@ public class ChatMessageContextFactory {
                     );
 
             if (memoryPrompt == null) {
+                log.info("Agent Memory selected. roomId={}, selectedCount={}", roomId, memories.size());
                 return;
             }
 
@@ -161,9 +162,9 @@ public class ChatMessageContextFactory {
             );
         } catch (Exception exception) {
             log.warn(
-                    "Agent Memory 조회에 실패했습니다. 기존 컨텍스트로 채팅을 진행합니다. roomId={}",
+                    "Agent Memory 조회에 실패했습니다. 기존 컨텍스트로 채팅을 진행합니다. roomId={}, type={}",
                     roomId,
-                    exception
+                    exception.getClass().getSimpleName()
             );
         }
     }

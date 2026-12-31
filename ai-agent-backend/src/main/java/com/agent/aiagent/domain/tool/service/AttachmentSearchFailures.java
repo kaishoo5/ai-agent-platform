@@ -1,6 +1,5 @@
 package com.agent.aiagent.domain.tool.service;
 
-import com.agent.aiagent.domain.rag.service.ProjectRagAccess;
 import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.provider.chat.ChatModelToolCall;
@@ -34,9 +33,7 @@ final class AttachmentSearchFailures {
 
     private static SearchKey key(ChatModelToolCall call, ToolExecutionContext context) {
         Map<String, Object> args = call.arguments();
-        var project = context.projectScope();
-        String scope = ProjectRagAccess.scope(Objects.toString(args.get("scope"), "ALL"),
-                project == null ? context.originalQuestion() : project.question());
+        String scope = context.searchScope(Objects.toString(args.get("scope"), "ALL"));
         // With no room attachments, ALL and PROJECT are the same effective file range.
         if ("ALL".equals(scope) && context.fileIds().isEmpty()) scope = "PROJECT";
         return new SearchKey(scope, normalize(args.get("query")), seconds(args.get("startSeconds")),

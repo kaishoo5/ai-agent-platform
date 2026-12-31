@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -65,7 +66,7 @@ public class ListFilesTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!targetPath.startsWith(rootPath)) {
+            if (!LocalFileSafety.permits(rootPath, targetPath, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부의 경로에는 접근할 수 없습니다."
                 );
@@ -94,7 +95,7 @@ public class ListFilesTool implements AgentTool {
                             )
             ) {
                 paths =
-                        stream.sorted(
+                        stream.filter(path -> LocalFileSafety.permits(rootPath, path, false)).sorted(
                                         Comparator
                                                 .comparing(
                                                         (Path path) ->
@@ -117,31 +118,19 @@ public class ListFilesTool implements AgentTool {
                             paths
                     );
 
-            log.info(
-                    "List Files Tool 실행 완료. path={}, count={}",
-                    requestedPath,
-                    paths.size()
-            );
+            log.info("ListFilesTool completed.");
 
             return ToolResult.success(
                     content
             );
         } catch (IOException exception) {
-            log.error(
-                    "List Files Tool 실행 실패. path={}",
-                    requestedPath,
-                    exception
-            );
+            log.error("ListFilesTool failed.");
 
             return ToolResult.failure(
                     "파일 목록을 조회하는 중 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "List Files Tool 처리 실패. path={}",
-                    requestedPath,
-                    exception
-            );
+            log.error("ListFilesTool failed.");
 
             return ToolResult.failure(
                     "파일 경로를 처리하는 중 오류가 발생했습니다."

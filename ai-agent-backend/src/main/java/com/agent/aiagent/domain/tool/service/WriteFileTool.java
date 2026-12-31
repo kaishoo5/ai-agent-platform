@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -98,7 +99,7 @@ public class WriteFileTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!targetPath.startsWith(rootPath)) {
+            if (!LocalFileSafety.permits(rootPath, targetPath, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부의 파일에는 쓸 수 없습니다."
                 );
@@ -152,12 +153,7 @@ public class WriteFileTool implements AgentTool {
                             )
                             .toString();
 
-            log.info(
-                    "Write File Tool 실행 완료. path={}, size={}, overwritten={}",
-                    relativePath,
-                    fileSize,
-                    existed
-            );
+            log.info("WriteFileTool completed.");
 
             String result =
                     new StringBuilder()
@@ -179,21 +175,13 @@ public class WriteFileTool implements AgentTool {
                     result
             );
         } catch (IOException exception) {
-            log.error(
-                    "Write File Tool 실행 실패. path={}",
-                    requestedPath,
-                    exception
-            );
+            log.error("WriteFileTool failed.");
 
             return ToolResult.failure(
                     "파일을 저장하는 중 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Write File Tool 처리 실패. path={}",
-                    requestedPath,
-                    exception
-            );
+            log.error("WriteFileTool failed.");
 
             return ToolResult.failure(
                     "파일 경로를 처리하는 중 오류가 발생했습니다."

@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -117,7 +118,7 @@ public class FindClassReferenceTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!searchRoot.startsWith(workspaceRoot)) {
+            if (!LocalFileSafety.permits(workspaceRoot, searchRoot, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부에서는 클래스 참조를 검색할 수 없습니다."
                 );
@@ -163,36 +164,19 @@ public class FindClassReferenceTool implements AgentTool {
                             matches
                     );
 
-            log.info(
-                    "Find Class Reference Tool 실행 완료. className={}, path={}, scannedFileCount={}, resultCount={}, includeDeclaration={}",
-                    normalizedClassName,
-                    displayRequestedPath(requestedPath),
-                    javaFiles.size(),
-                    matches.size(),
-                    includeDeclaration
-            );
+            log.info("FindClassReferenceTool completed.");
 
             return ToolResult.success(
                     content
             );
         } catch (IOException exception) {
-            log.error(
-                    "Find Class Reference Tool 실행 실패. className={}, path={}",
-                    normalizedClassName,
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("FindClassReferenceTool failed.");
 
             return ToolResult.failure(
                     "클래스 참조를 검색하는 중 파일 처리 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Find Class Reference Tool 처리 실패. className={}, path={}",
-                    normalizedClassName,
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("FindClassReferenceTool failed.");
 
             return ToolResult.failure(
                     "클래스 참조 검색 요청을 처리하는 중 오류가 발생했습니다."
@@ -212,6 +196,7 @@ public class FindClassReferenceTool implements AgentTool {
             return stream.filter(
                             Files::isRegularFile
                     )
+                    .filter(path -> LocalFileSafety.permits(searchRoot, path, false))
                     .filter(path ->
                             !isIgnoredPath(
                                     searchRoot,
@@ -283,10 +268,10 @@ public class FindClassReferenceTool implements AgentTool {
             }
 
             String sourceCode =
-                    Files.readString(
+                    LocalFileSafety.requireSafeSource(Files.readString(
                             javaFile,
                             StandardCharsets.UTF_8
-                    );
+                    ));
 
             String maskedSource =
                     maskCommentsAndStrings(

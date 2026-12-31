@@ -242,9 +242,9 @@ public class GeminiChatModelProvider implements ChatModelProvider {
                         : null;
 
         log.info(
-                "Gemini Tool 호출 감지. tool={}, argumentKeys={}, hasThoughtSignature={}",
-                name,
-                arguments.keySet(),
+                "Gemini Tool 호출 감지. tool={}, argumentCount={}, hasThoughtSignature={}",
+                com.agent.aiagent.domain.chat.service.ContextToolPolicy.safeToolName(name),
+                arguments.size(),
                 thoughtSignature != null
                         && !thoughtSignature.isBlank()
         );

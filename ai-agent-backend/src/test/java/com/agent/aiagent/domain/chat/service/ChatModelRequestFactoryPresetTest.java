@@ -221,7 +221,7 @@ class ChatModelRequestFactoryPresetTest {
     }
 
     @Test
-    void 코드와_빌드_프리셋_문의는_기존_도구_접근을_제한하지_않는다() {
+    void 코드와_빌드_프리셋_문의는_영상_도구_없이_일반_응답을_유지한다() {
 
         when(attachmentFactory.create(any())).thenReturn(
                 new ChatAttachmentContext(List.of(), List.of())
@@ -229,9 +229,9 @@ class ChatModelRequestFactoryPresetTest {
 
         ChatModelRequest result = factory.create(request("Vite 빌드 preset 설정 알려줘"));
 
-        assertThat(result.tools()).extracting(ChatModelTool::name)
-                .contains("video_shorts_generate", "video_font_list", "video_style_preset_lookup");
-
+        // The new context allow-list intentionally removes unrelated video capabilities;
+        // a build preset explanation remains ordinary chat, not a video preset lookup.
+        assertThat(result.tools()).isEmpty();
         assertThat(systemPrompt(result)).doesNotContain("현재 요청의 영상 스타일 프리셋 조회");
     }
 
@@ -511,8 +511,13 @@ class ChatModelRequestFactoryPresetTest {
         )) {
             ChatModelRequest baseline = factory.create(request(question));
             ChatModelRequest selected = factory.create(selectedRequest(question));
-            assertThat(baseline.tools()).as(question).extracting(ChatModelTool::name)
-                    .contains("video_font_list", "video_summary_generate");
+            if (question.contains("쇼츠") || question.contains("영상") || question.contains("자막")) {
+                assertThat(baseline.tools()).as(question).extracting(ChatModelTool::name)
+                        .contains("video_font_list", "video_summary_generate");
+            } else {
+                // Generic project/version/title questions no longer advertise unrelated Tools.
+                assertThat(baseline.tools()).as(question).isEmpty();
+            }
             assertThat(selected.tools()).isEqualTo(baseline.tools());
             assertThat(systemPrompt(selected)).contains("사용법이나 설명을 요청하면 편집 도구를 호출하지 말고 답변하세요");
         }

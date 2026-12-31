@@ -104,8 +104,8 @@ public class AgentMemoryService {
                         .toList();
 
         log.info(
-                "Agent Memory 검색 완료. memoryCount={}, selectedCount={}, topK={}",
-                memories.size(),
+                "Agent Memory 검색 완료. roomId={}, memoryCount={}, selectedCount={}, topK={}",
+                com.agent.aiagent.domain.usage.UsageContext.current().roomId(), memories.size(),
                 selectedMemories.size(),
                 topK
         );
@@ -189,9 +189,9 @@ public class AgentMemoryService {
             );
         } catch (Exception exception) {
             log.warn(
-                    "Agent Memory 갱신에 실패했습니다. 채팅 응답에는 영향을 주지 않습니다. roomId={}",
+                    "Agent Memory 갱신에 실패했습니다. 채팅 응답에는 영향을 주지 않습니다. roomId={}, type={}",
                     roomId,
-                    exception
+                    exception.getClass().getSimpleName()
             );
         }
     }
@@ -519,9 +519,8 @@ public class AgentMemoryService {
             );
         } catch (Exception exception) {
             log.warn(
-                    "Agent Memory 추출 JSON 파싱에 실패했습니다. content={}",
-                    normalized,
-                    exception
+                    "Agent Memory 추출 JSON 파싱에 실패했습니다. type={}",
+                    exception.getClass().getSimpleName()
             );
 
             return null;

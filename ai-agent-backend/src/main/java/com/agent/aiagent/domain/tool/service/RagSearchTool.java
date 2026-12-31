@@ -162,8 +162,7 @@ public class RagSearchTool implements AgentTool {
         }
 
         String requestedScope = arguments == null || arguments.get("scope") == null ? "ALL" : arguments.get("scope").toString();
-        String scope = com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(requestedScope,
-                context.projectScope() == null ? context.originalQuestion() : context.projectScope().question());
+        String scope = context.searchScope(requestedScope);
         if ("PROJECT".equals(scope) && (context.projectScope() == null || context.projectScope().projectId() == null)) {
             return ToolResult.failure(PROJECT_ACCESS_DENIED, "현재 채팅방은 프로젝트에 소속되어 있지 않습니다.");
         }
@@ -178,8 +177,7 @@ public class RagSearchTool implements AgentTool {
                 return ToolResult.failure(TOOL_EXECUTION_ERROR, "프로젝트 통합 검색을 처리하지 못했습니다.");
             }
         } else if (arguments != null && Boolean.TRUE.equals(arguments.get("fullVideo"))
-                && "PROJECT".equals(com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(scope,
-                context.projectScope() == null ? context.originalQuestion() : context.projectScope().question()))) {
+                && "PROJECT".equals(scope)) {
             return ToolResult.failure("프로젝트 공용 영상은 저장된 구간 검색을 지원합니다. 방 첨부 영상 전용 전체 요약 도구는 사용할 수 없습니다.");
         }
 
@@ -257,6 +255,10 @@ public class RagSearchTool implements AgentTool {
                             TOP_K
                     );
 
+            if (context.routingPolicy() != null && context.routingPolicy().sourceAnalysis()) {
+                retrievedChunks = retrievedChunks.stream().filter(chunk ->
+                        com.agent.aiagent.infra.filesystem.LocalFileSafety.safeIndexedSource(chunk.chunk().getContent())).toList();
+            }
             if (retrievedChunks.isEmpty()) {
                 return ToolResult.failure(NO_SEARCH_RESULTS,
                         "첨부파일에서 관련 내용을 찾지 못했습니다."

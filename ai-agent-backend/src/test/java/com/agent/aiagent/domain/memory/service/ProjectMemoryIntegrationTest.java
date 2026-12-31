@@ -39,6 +39,11 @@ class ProjectMemoryIntegrationTest {
     @Autowired ProjectMemoryReferenceService references;
     @Autowired ConversationSummaryService history;
     @Autowired ChatRoomService roomService;
+    @Autowired ChatModelRequestFactory contextFactory;
+    @Autowired ChatPersistenceService persistence;
+    @Autowired com.agent.aiagent.domain.tool.service.ToolCallingExecutor calling;
+    @Autowired ChatStreamingExecutor streaming;
+    @Autowired com.agent.aiagent.settings.service.ChatPersonaService roles;
     @Autowired ObjectMapper mapper;
     @MockitoBean OllamaClient ollama;
     @MockitoBean(name = "routingChatModelProvider") ChatModelProvider model;
@@ -137,6 +142,65 @@ class ProjectMemoryIntegrationTest {
         denied(HttpStatus.NOT_FOUND, () -> service.delete(b, updated.id()));
         service.delete(a, updated.id());
         assertThat(service.state(a).count()).isZero();
+    }
+
+    @Test
+    void conversationalRecallAndCompoundFactsUseSameProjectLexicalEvidenceWithoutEmbedding() {
+        when(models.getEmbeddingModel()).thenReturn(null);
+        String a = project(), b = project(), room = room(a), foreign = room(b);
+        service.create(a, draft("운영 서버 이름", "운영 서버 이름은 BLUE-ORCA입니다.", false));
+        service.create(a, draft("정기 배포 일정", "정기 배포 일정은 금요일입니다.", false));
+        service.create(a, draft("다음 개발 항목", "다음 개발 항목은 모니터링 개선입니다.", false));
+        service.create(b, draft("운영 서버 이름", "운영 서버 이름은 OTHER-PROJECT입니다.", false));
+        assertThat(service.select(snapshot(room), "우리 프로젝트 운영 서버 이름이 뭐였지?", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::content).containsExactly("운영 서버 이름은 BLUE-ORCA입니다.");
+        assertThat(service.select(snapshot(room), "우리 프로젝트 운영 서버 이름이랑 정기 배포 일정 알려줘.", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::content)
+                .contains("운영 서버 이름은 BLUE-ORCA입니다.", "정기 배포 일정은 금요일입니다.")
+                .noneMatch(text -> text.contains("OTHER-PROJECT"));
+        assertThat(service.select(snapshot(room), "우리 프로젝트 다음 개발 항목이 뭐였지?", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::content).containsExactly("다음 개발 항목은 모니터링 개선입니다.");
+        assertThat(service.select(snapshot(foreign), "우리 프로젝트 운영 서버 이름이 뭐였지?", "ollama:fixture"))
+                .extracting(ProjectMemoryService.Selection::content).containsExactly("운영 서버 이름은 OTHER-PROJECT입니다.");
+        verifyNoInteractions(model);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EMPTY", "PROJECT_OFF", "GLOBAL_OFF"})
+    void commonInstructionsReachToolFreeFinalModelEvenWithoutProjectMemory(String setting) {
+        String a = project(), room = room(a);
+        String question = "우리 프로젝트 기술 스택이 어떻게 되지?";
+        String instructions = "백엔드는 Java 25와 Spring Boot 4를 사용한다. 프론트엔드는 React와 TypeScript를 사용한다.";
+        var p = projectRepo.findById(a).orElseThrow();
+        p.updateAiSettings(instructions, null, new com.agent.aiagent.domain.chat.dto.ChatRoomModelSelection(null, null, null, null));
+        projectRepo.saveAndFlush(p);
+        if ("PROJECT_OFF".equals(setting)) changeSettings(a, false, false, false);
+        if ("GLOBAL_OFF".equals(setting)) globalSettings.updateEnabled(false);
+        assertThat(memories.findAllByProjectIdOrderByPinnedDescUpdatedAtDesc(a)).isEmpty();
+        when(models.chatDefaults()).thenReturn(new ChatModelSelection("ollama:fixture", "ollama:fixture"));
+        when(models.getEmbeddingModel()).thenReturn(null);
+        when(model.chat(any())).thenReturn(reactor.core.publisher.Flux.just(new ChatModelResponse(instructions, true, List.of())));
+        var request = mapper.readValue("{\"roomId\":" + mapper.writeValueAsString(room)
+                + ",\"messages\":[{\"role\":\"user\",\"content\":" + mapper.writeValueAsString(question) + "}]}", com.agent.aiagent.domain.chat.dto.ChatRequest.class);
+        // Resolve the actual DB-backed lease (including Memory settings and project instruction).
+        // Close it explicitly because this synchronous test does not initialize a servlet SSE handler.
+        try (var lease = roles.begin(room)) {
+            assertThat(lease.projectInstructions()).isEqualTo(instructions);
+            assertThat(lease.projectMemory().enabled()).isEqualTo(!"PROJECT_OFF".equals(setting));
+            assertThat(service.select(lease.projectMemory(), question, "ollama:fixture")).isEmpty();
+            var admitted = mock(com.agent.aiagent.settings.service.ChatPersonaService.class);
+            when(admitted.begin(room)).thenReturn(lease);
+            var orchestrator = new ChatOrchestrator(history, persistence, contextFactory, calling, streaming, mapper,
+                    Runnable::run, admitted, service);
+            orchestrator.stream(request);
+        }
+        verify(model).chat(argThat(req -> req.tools().isEmpty() && "ollama:fixture".equals(req.selectedModelId())
+                && req.messagesForProvider().stream().anyMatch(m -> m.getContent().contains(instructions))
+                && req.messages().stream().anyMatch(m -> m.getContent().contains("근거에 없는 정보는 확인할 수 없다고"))));
+        verify(model, never()).chatOnce(any());
+        assertThat(request.getToolRoutingPolicy().allowed()).isEmpty();
+        assertThat(messages.findAllByRoomIdOrderByCreatedAtAsc(room)).extracting(ChatMessage::getContent)
+                .contains(question, instructions);
     }
 
     @Test

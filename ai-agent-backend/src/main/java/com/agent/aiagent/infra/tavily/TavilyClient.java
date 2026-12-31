@@ -2,7 +2,6 @@ package com.agent.aiagent.infra.tavily;
 
 import com.agent.aiagent.infra.tavily.dto.TavilySearchRequest;
 import com.agent.aiagent.infra.tavily.dto.TavilySearchResponse;
-import com.agent.aiagent.infra.tavily.dto.TavilySearchResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -50,21 +49,11 @@ public class TavilyClient {
                         .retrieve()
                         .onStatus(
                                 status -> status.isError(),
-                                clientResponse ->
-                                        clientResponse.bodyToMono(
-                                                        String.class
-                                                )
-                                                .defaultIfEmpty("")
-                                                .flatMap(errorBody -> {
-                                                    log.error(
-                                                            "Tavily 검색 호출 실패. status={}, query={}, body={}",
-                                                            clientResponse.statusCode(),
-                                                            query,
-                                                            errorBody
-                                                    );
-
-                                                    return clientResponse.createException();
-                                                })
+                                clientResponse -> {
+                                    int status = clientResponse.statusCode().value();
+                                    log.warn("Tavily 검색 호출 실패. status={}", status);
+                                    return clientResponse.releaseBody().thenReturn(new IllegalStateException("Tavily HTTP 오류: " + status));
+                                }
                         )
                         .bodyToMono(
                                 TavilySearchResponse.class
@@ -80,26 +69,7 @@ public class TavilyClient {
             );
         }
 
-        for (int i = 0; i < response.results().size(); i++) {
-            TavilySearchResult result =
-                    response.results().get(i);
-
-            log.info(
-                    "Tavily 검색 결과. index={}, score={}, title={}, url={}, content={}",
-                    i + 1,
-                    result.score(),
-                    result.title(),
-                    result.url(),
-                    result.content()
-            );
-        }
-
-        log.info(
-                "Tavily 검색 완료. query={}, resultCount={}, responseTime={}",
-                query,
-                response.results().size(),
-                response.responseTime()
-        );
+        log.info("Tavily 검색 완료. resultCount={}, responseTime={}", response.results().size(), response.responseTime());
 
         return response;
     }

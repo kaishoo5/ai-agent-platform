@@ -2,6 +2,7 @@ package com.agent.aiagent.domain.codeedit.service;
 
 import com.agent.aiagent.domain.codeedit.model.CodeBuildValidationResult;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -50,10 +51,7 @@ public class CodeBuildValidator {
         Path projectDirectory =
                 gradleWrapper.getParent();
 
-        log.info(
-                "Code Build 검증 시작. projectDirectory={}",
-                projectDirectory
-        );
+        log.info("CodeBuildValidator event.");
 
         ProcessBuilder processBuilder =
                 new ProcessBuilder(
@@ -84,11 +82,7 @@ public class CodeBuildValidator {
 
             if (exitCode != 0) {
 
-                log.warn(
-                        "Code Build 검증 실패. exitCode={}, projectDirectory={}",
-                        exitCode,
-                        projectDirectory
-                );
+                log.warn("CodeBuildValidator failed.");
 
                 return CodeBuildValidationResult.fail(
                         """
@@ -106,10 +100,7 @@ public class CodeBuildValidator {
                 );
             }
 
-            log.info(
-                    "Code Build 검증 성공. projectDirectory={}",
-                    projectDirectory
-            );
+            log.info("CodeBuildValidator event.");
 
             return CodeBuildValidationResult.success(
                     output
@@ -117,10 +108,7 @@ public class CodeBuildValidator {
 
         } catch (IOException exception) {
 
-            log.error(
-                    "Code Build 검증 실행 중 오류가 발생했습니다.",
-                    exception
-            );
+            log.error("CodeBuildValidator failed.");
 
             return CodeBuildValidationResult.fail(
                     "compileJava 실행 중 오류가 발생했습니다: "
@@ -132,10 +120,7 @@ public class CodeBuildValidator {
             Thread.currentThread()
                     .interrupt();
 
-            log.error(
-                    "Code Build 검증 실행이 중단되었습니다.",
-                    exception
-            );
+            log.error("CodeBuildValidator failed.");
 
             return CodeBuildValidationResult.fail(
                     "compileJava 실행이 중단되었습니다."
@@ -176,6 +161,7 @@ public class CodeBuildValidator {
 
             return paths
                     .filter(Files::isRegularFile)
+                    .filter(path -> LocalFileSafety.permits(workspaceRoot, path, false))
                     .filter(this::isGradleWrapper)
                     .filter(this::hasBuildFile)
                     .findFirst()

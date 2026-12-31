@@ -198,16 +198,7 @@ public class AttachmentReadSourceTool implements AgentTool {
                             truncated
                     );
 
-            log.info(
-                    "Attachment Read Source Tool 실행 완료. "
-                            + "roomId={}, fileCount={}, sourcePath={}, chunkCount={}, contentLength={}, truncated={}",
-                    context.roomId(),
-                    context.fileIds().size(),
-                    actualSourcePath,
-                    matchedChunks.size(),
-                    sourceContent.length(),
-                    truncated
-            );
+            log.info("AttachmentReadSourceTool completed. roomId={}", context.roomId());
 
             return ToolResult.success(
                     content,
@@ -223,14 +214,7 @@ public class AttachmentReadSourceTool implements AgentTool {
                     )
             );
         } catch (Exception exception) {
-            log.error(
-                    "Attachment Read Source Tool 실행 실패. "
-                            + "roomId={}, fileIds={}, sourcePath={}",
-                    context.roomId(),
-                    context.fileIds(),
-                    sourcePath,
-                    exception
-            );
+            log.error("AttachmentReadSourceTool failed. roomId={}", context.roomId());
 
             return ToolResult.failure(
                     "첨부 프로젝트의 소스 파일을 읽는 중 오류가 발생했습니다."

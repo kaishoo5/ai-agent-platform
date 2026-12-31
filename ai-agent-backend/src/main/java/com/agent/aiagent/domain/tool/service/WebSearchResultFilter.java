@@ -33,8 +33,7 @@ public class WebSearchResultFilter {
         }
 
         log.info(
-                "Web Search 결과 정제 완료. query={}, originalCount={}, filteredCount={}",
-                query, results.size(), filteredResults.size()
+                "Web Search 결과 정제 완료. originalCount={}, filteredCount={}", results.size(), filteredResults.size()
         );
         return filteredResults;
     }

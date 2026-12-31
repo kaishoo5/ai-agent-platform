@@ -24,17 +24,6 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ChatModelRequestFactory {
 
-    private static final Set<String> ZIP_ATTACHMENT_ALLOWED_TOOL_NAMES =
-            Set.of(
-                    "attachment_project_structure",
-                    "attachment_codebase_overview",
-                    "attachment_search",
-                    "attachment_read_source",
-                    "web_search",
-                    "calculator",
-                    "current_time"
-            );
-
     private final ChatAttachmentContextFactory chatAttachmentContextFactory;
     private final ChatMessageContextFactory chatMessageContextFactory;
     private final ToolRegistry toolRegistry;
@@ -73,16 +62,26 @@ public class ChatModelRequestFactory {
         boolean newShortsRequest = VideoRequestPolicy.SHORTS.equals(policy.preferredTool());
         boolean fontListRequest = VideoRequestPolicy.FONT_LIST.equals(policy.preferredTool());
 
+        ContextToolPolicy preliminary = ContextToolPolicy.from(request, false, false, false);
         ChatAttachmentContext attachmentContext =
-                fontListRequest || presetLookupRequest || presetNonExecutionRequest
+                fontListRequest || presetLookupRequest || presetNonExecutionRequest || preliminary.memoryOnly()
+                        || (preliminary.projectFile() && !preliminary.roomFile() && !preliminary.videoRequested())
+                        || (preliminary.webAllowed() && !preliminary.roomFile() && !preliminary.projectFile() && !preliminary.localRead()
+                            && !preliminary.videoRequested() && (request.getFileIds() == null || request.getFileIds().isEmpty()))
                         ? new ChatAttachmentContext(List.of(), List.of())
                         : chatAttachmentContextFactory.create(request);
 
         boolean hasZipAttachment = hasZipAttachment(request.getRoomId(), attachmentContext.documentFileIds());
 
+        boolean hasCodeAttachment = hasZipAttachment || hasCodeAttachment(request.getRoomId(), attachmentContext.documentFileIds());
+        boolean hasVideo = hasVideoAttachment(request, attachmentContext.documentFileIds());
+        ContextToolPolicy routing = ContextToolPolicy.from(request, !attachmentContext.documentFileIds().isEmpty(),
+                hasCodeAttachment, hasVideo);
+        request.setToolRoutingPolicy(routing);
+
         String videoToolName = policy.blocked() ? null : policy.preferredTool();
         boolean missingVideoSource = policy.needsSource()
-                && !hasVideoAttachment(request, attachmentContext.documentFileIds());
+                && !hasVideo;
         if (missingVideoSource) {
             videoToolName = null;
         }
@@ -140,22 +139,21 @@ public class ChatModelRequestFactory {
                         .filter(specification ->
                                 (selectedVideoToolName != null
                                         ? selectedVideoToolName.equals(specification.name())
-                                        : !hasZipAttachment
-                                        || ZIP_ATTACHMENT_ALLOWED_TOOL_NAMES.contains(
-                                        specification.name()
-                                ))
+                                        : routing.permits(specification.name()))
                         )
                         .map(
                                 chatModelToolMapper::map
                         )
                         .toList();
 
+        routing.setAllowed(tools.stream().map(ChatModelTool::name).toList());
+
         ChatModelType modelType =
                 !effectiveImages.isEmpty()
                         ? ChatModelType.VISION
                         : ChatModelType.TEXT;
 
-        if (request.getRagProjectId() != null && !textOnlyVideoTool && !missingVideoSource && !presetNonExecutionRequest) {
+        if (routing.projectFile() && request.getRagProjectId() != null && !textOnlyVideoTool && !missingVideoSource && !presetNonExecutionRequest) {
             List<ChatModelMessage> scopedMessages = new ArrayList<>(messages);
             scopedMessages.add(new ChatModelMessage("system", request.isProjectRagEnabled() ? """
                     프로젝트 공용 파일 참고가 켜져 있습니다. 실제 관련 파일 질문에만 attachment_search를 사용하세요.
@@ -172,7 +170,7 @@ public class ChatModelRequestFactory {
                 "AI 요청 생성 완료. "
                         + "roomId={}, modelType={}, documentCount={}, "
                         + "imageCount={}, sourceCount={}, "
-                        + "hasZipAttachment={}, toolCount={}, tools={}",
+                        + "hasZipAttachment={}, toolCount={}, tools={}, projectId={}, intent={}, webAllowed={}, localAllowed={}",
                 request.getRoomId(),
                 modelType,
                 attachmentContext.documentFileIds().size(),
@@ -182,7 +180,8 @@ public class ChatModelRequestFactory {
                 tools.size(),
                 tools.stream()
                         .map(ChatModelTool::name)
-                        .toList()
+                        .toList(),
+                request.getRagProjectId(), routing.classification(), routing.webAllowed(), routing.localRead()
         );
 
         if (videoToolName != null && tools.isEmpty()) {
@@ -651,6 +650,17 @@ public class ChatModelRequestFactory {
         return false;
     }
 
+    private boolean hasCodeAttachment(String roomId, List<String> fileIds) {
+        if (fileIds == null) return false;
+        return fileIds.stream().filter(java.util.Objects::nonNull)
+                .map(id -> chatFileRepository.findByIdAndRoomId(id, roomId).orElse(null))
+                .filter(java.util.Objects::nonNull)
+                .filter(file -> file.getStatus() == com.agent.aiagent.domain.file.entity.ChatFileStatus.COMPLETED)
+                .map(ChatFile::getExtension).filter(java.util.Objects::nonNull)
+                .anyMatch(ext -> Set.of("java", "js", "ts", "tsx", "jsx", "vue", "py", "xml", "sql", "kt", "go", "cs", "cpp", "c", "h")
+                        .contains(ext.toLowerCase(Locale.ROOT)));
+    }
+
     private boolean hasZipAttachment(
             String roomId,
             List<String> documentFileIds
@@ -684,6 +694,7 @@ public class ChatModelRequestFactory {
             if (
                     chatFile == null
                             || chatFile.getExtension() == null
+                            || chatFile.getStatus() != com.agent.aiagent.domain.file.entity.ChatFileStatus.COMPLETED
             ) {
                 continue;
             }

@@ -8,7 +8,8 @@ public record ToolExecutionContext(
         String videoStylePresetId,
         ProjectScope projectScope,
         com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot memorySnapshot,
-        String originalQuestion
+        String originalQuestion,
+        com.agent.aiagent.domain.chat.service.ContextToolPolicy routingPolicy
 ) {
 
     public ToolExecutionContext {
@@ -18,11 +19,23 @@ public record ToolExecutionContext(
                         : List.copyOf(fileIds);
     }
 
+    public String searchScope(String requested) {
+        return routingPolicy == null
+                ? com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(requested,
+                        projectScope == null ? originalQuestion : projectScope.question())
+                : routingPolicy.resolveSearchScope(requested);
+    }
+
     public record ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question,
                                java.util.concurrent.atomic.AtomicBoolean lookupClaim) {
         public ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question) {
             this(projectId, enabled, consent, modelId, question, new java.util.concurrent.atomic.AtomicBoolean());
         }
+    }
+
+    public ToolExecutionContext(String roomId, List<String> fileIds, String videoStylePresetId, ProjectScope projectScope,
+                                com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot memorySnapshot, String originalQuestion) {
+        this(roomId, fileIds, videoStylePresetId, projectScope, memorySnapshot, originalQuestion, null);
     }
 
     public ToolExecutionContext(String roomId, List<String> fileIds, String videoStylePresetId, ProjectScope projectScope) {

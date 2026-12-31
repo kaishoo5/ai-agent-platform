@@ -310,19 +310,7 @@ public class AttachmentCodebaseOverviewTool implements AgentTool {
                             chunksBySourcePath
                     );
 
-            log.info(
-                    "Attachment Codebase Overview Tool 실행 완료. "
-                            + "roomId={}, fileCount={}, totalSourcePathCount={}, "
-                            + "selectedSourcePathCount={}, indexedFileCount={}, "
-                            + "contentLength={}, contentLimitReached={}",
-                    context.roomId(),
-                    context.fileIds().size(),
-                    chunksBySourcePath.size(),
-                    selectedSourcePaths.size(),
-                    buildResult.indexedFileCount(),
-                    buildResult.content().length(),
-                    buildResult.contentLimitReached()
-            );
+            log.info("AttachmentCodebaseOverviewTool completed. roomId={}", context.roomId());
 
             return ToolResult.success(
                     buildResult.content(),
@@ -340,13 +328,7 @@ public class AttachmentCodebaseOverviewTool implements AgentTool {
                     )
             );
         } catch (Exception exception) {
-            log.error(
-                    "Attachment Codebase Overview Tool 실행 실패. "
-                            + "roomId={}, fileIds={}",
-                    context.roomId(),
-                    context.fileIds(),
-                    exception
-            );
+            log.error("AttachmentCodebaseOverviewTool failed. roomId={}", context.roomId());
 
             return ToolResult.failure(
                     "첨부 프로젝트의 주요 구현을 분석하는 중 오류가 발생했습니다."
@@ -366,7 +348,7 @@ public class AttachmentCodebaseOverviewTool implements AgentTool {
                             chunk.getContent()
                     );
 
-            if (sourcePath == null) {
+            if (sourcePath == null || !com.agent.aiagent.infra.filesystem.LocalFileSafety.safeIndexedSource(chunk.getContent())) {
                 continue;
             }
 

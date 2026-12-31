@@ -87,6 +87,7 @@ public class ChatOrchestrator {
     public SseEmitter stream(
             ChatRequest request
     ) {
+        long requestStarted = System.nanoTime();
         ChatPersonaService.Lease lease = chatPersonaService.begin(request.getRoomId());
         request.setProjectRagSnapshot(lease.projectId(), lease.projectRagEnabled(), lease.projectRagConsent());
         request.setProjectMemorySnapshot(lease.projectMemory());
@@ -103,6 +104,7 @@ public class ChatOrchestrator {
 
         Runnable cleanup = () -> {
             heartbeat.stop();
+            if (request.getToolRoutingPolicy() != null) request.getToolRoutingPolicy().logCompletion(request, requestStarted);
             lease.close();
         };
         emitter.onCompletion(cleanup);
@@ -168,13 +170,33 @@ public class ChatOrchestrator {
                             progressReporter
                     );
 
+            var routing = request.getToolRoutingPolicy();
             if (projectMemory != null && request.getProjectMemorySnapshot() != null
+                    && (routing == null || !routing.memoryOnly() || routing.projectRecall(lease.projectId()))
                     && (executionContext.videoRequestPolicy() == null ||
                         (executionContext.videoRequestPolicy().preferredTool() == null && !executionContext.videoRequestPolicy().needsSource()))) {
-                request.selectProjectMemories(projectMemory.select(request.getProjectMemorySnapshot(), userContent,
+                request.selectProjectMemories(projectMemory.select(request.getProjectMemorySnapshot(),
+                        routing != null && routing.memoryLookup() ? routing.memoryQuery() : userContent,
                         lease.modelId(executionContext.modelRequest().modelType())));
             }
             com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
+            var modelRequest = executionContext.modelRequest().withProjectInstructions(lease.projectInstructions())
+                    .withPersonaInstructions(lease.instructions())
+                    .withSelectedModelId(lease.modelId(executionContext.modelRequest().modelType()));
+            if (routing != null && routing.memoryOnly() && routing.projectRecall(lease.projectId())) {
+                // Project recall never grants search capabilities. Missing project Memory alone
+                // does not mean the existing, already-authorized context contains no evidence.
+                routing.setAllowed(java.util.Set.of());
+                modelRequest = modelRequest.withMessagesAndTools(modelRequest.messages(), java.util.List.of());
+                if (lease.projectId() == null || !request.hasProjectMemorySelection()) {
+                    request.suppressMemoryExtraction();
+                    if (lease.projectId() == null
+                            || !com.agent.aiagent.domain.memory.service.ProjectMemoryPrompt.hasOtherAllowedContext(modelRequest)) {
+                        returnCompletedMemoryNotice(emitter, request, lease.projectId());
+                        return;
+                    }
+                }
+            }
 
             progressReporter.completed(
                     "request_prepare",
@@ -191,9 +213,7 @@ public class ChatOrchestrator {
             toolCallingExecutor.execute(
                     emitter,
                     request,
-                    executionContext.modelRequest().withProjectInstructions(lease.projectInstructions())
-                            .withPersonaInstructions(lease.instructions())
-                            .withSelectedModelId(lease.modelId(executionContext.modelRequest().modelType())),
+                    modelRequest,
                     executionContext.sources(),
                     executionContext.documentFileIds(),
                     progressReporter,
@@ -211,11 +231,7 @@ public class ChatOrchestrator {
                 }
                 return;
             }
-            log.error(
-                    "채팅 실행 중 오류가 발생했습니다. roomId={}",
-                    roomId,
-                    exception
-            );
+            log.error("채팅 실행 중 오류가 발생했습니다. roomId={}, type={}", roomId, exception.getClass().getSimpleName());
 
             try {
                 emitter.completeWithError(
@@ -231,6 +247,14 @@ public class ChatOrchestrator {
         } finally {
             com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
         }
+    }
+
+    private void returnCompletedMemoryNotice(SseEmitter emitter, ChatRequest request, String projectId) {
+        chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                projectId == null
+                        ? "현재 채팅방은 프로젝트에 소속되어 있지 않아 프로젝트 기억을 확인할 수 없습니다."
+                        : "현재 프로젝트에서 질문과 관련된 기억을 확인할 수 없습니다. 기억 설정과 외부 전송 동의를 확인하거나 내용을 등록해 주세요.",
+                java.util.List.of(), java.util.List.of());
     }
 
     private String getLastUserMessageContent(

@@ -2,6 +2,7 @@ package com.agent.aiagent.domain.codeedit.service;
 
 import com.agent.aiagent.domain.codeedit.model.CodeEditPatch;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -55,7 +56,7 @@ public class CodeEditTransactionManager {
                         )
                         .normalize();
 
-        if (!transactionRoot.startsWith(workspaceRoot)) {
+        if (!LocalFileSafety.permits(workspaceRoot, transactionRoot, false)) {
             throw new IllegalStateException(
                     "Transaction 경로가 작업 폴더 외부입니다."
             );
@@ -122,20 +123,10 @@ public class CodeEditTransactionManager {
                         snapshotFile
                 );
 
-                log.info(
-                        "Code Edit Snapshot 생성. transactionId={}, source={}",
-                        transactionId,
-                        normalizePath(
-                                relativePath
-                        )
-                );
+                log.info("CodeEditTransactionManager event.");
             }
 
-            log.info(
-                    "Code Edit Transaction 시작. transactionId={}, snapshotCount={}",
-                    transactionId,
-                    snapshots.size()
-            );
+            log.info("CodeEditTransactionManager event.");
 
             return new CodeEditTransaction(
                     transactionId,
@@ -164,10 +155,7 @@ public class CodeEditTransactionManager {
                 transaction.transactionRoot()
         );
 
-        log.info(
-                "Code Edit Transaction Commit 완료. transactionId={}",
-                transaction.transactionId()
-        );
+        log.info("CodeEditTransactionManager event.");
     }
 
     public void rollback(
@@ -207,20 +195,9 @@ public class CodeEditTransactionManager {
                         StandardCopyOption.COPY_ATTRIBUTES
                 );
 
-                log.info(
-                        "Code Edit Rollback 복구 완료. transactionId={}, source={}",
-                        transaction.transactionId(),
-                        normalizePath(
-                                sourceFile
-                        )
-                );
+                log.info("CodeEditTransactionManager event.");
             } catch (Exception exception) {
-                log.error(
-                        "Code Edit Rollback 복구 실패. transactionId={}, source={}",
-                        transaction.transactionId(),
-                        sourceFile,
-                        exception
-                );
+                log.error("CodeEditTransactionManager failed.");
 
                 rollbackFailures.add(
                         sourceFile.toString()
@@ -244,11 +221,7 @@ public class CodeEditTransactionManager {
             );
         }
 
-        log.info(
-                "Code Edit Transaction Rollback 완료. transactionId={}, restoredFileCount={}",
-                transaction.transactionId(),
-                transaction.snapshots().size()
-        );
+        log.info("CodeEditTransactionManager event.");
     }
 
     private Path resolveSourceFile(
@@ -284,7 +257,7 @@ public class CodeEditTransactionManager {
                         )
                         .normalize();
 
-        if (!searchRoot.startsWith(workspaceRoot)) {
+        if (!LocalFileSafety.permits(workspaceRoot, searchRoot, false)) {
             throw new IllegalArgumentException(
                     "작업 폴더 외부의 파일은 수정할 수 없습니다."
             );
@@ -367,7 +340,7 @@ public class CodeEditTransactionManager {
         ) {
             return stream.filter(
                             Files::isRegularFile
-                    )
+                    ).filter(path -> LocalFileSafety.permits(searchRoot, path, false))
                     .filter(path ->
                             !isIgnoredPath(
                                     searchRoot,
@@ -572,11 +545,7 @@ public class CodeEditTransactionManager {
                 );
             }
         } catch (Exception exception) {
-            log.warn(
-                    "Code Edit Transaction 임시 폴더 삭제 실패. directory={}",
-                    directory,
-                    exception
-            );
+            log.warn("CodeEditTransactionManager failed.");
         }
     }
 

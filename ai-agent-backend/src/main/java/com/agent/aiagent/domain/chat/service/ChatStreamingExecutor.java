@@ -137,6 +137,7 @@ public class ChatStreamingExecutor {
             return emitter;
         }
 
+        if (request.getToolRoutingPolicy() != null) request.getToolRoutingPolicy().modelCalled();
         Disposable disposable = chatModelProvider
                 .chat(
                         prepared.request()
@@ -231,9 +232,9 @@ public class ChatStreamingExecutor {
                                         )
                                 ) {
                                     log.error(
-                                            "AI 응답 전송 중 오류가 발생했습니다. roomId={}",
+                                            "AI 응답 전송 중 오류가 발생했습니다. roomId={} type={}",
                                             roomId,
-                                            exception
+                                            exception.getClass().getSimpleName()
                                     );
 
                                     try {
@@ -271,9 +272,9 @@ public class ChatStreamingExecutor {
                             }
 
                             log.error(
-                                    "AI 스트리밍 호출 중 오류가 발생했습니다. roomId={}",
+                                    "AI 스트리밍 호출 중 오류가 발생했습니다. roomId={} type={}",
                                     roomId,
-                                    error
+                                    error.getClass().getSimpleName()
                             );
 
                             terminated.set(
@@ -387,9 +388,9 @@ public class ChatStreamingExecutor {
                                 );
 
                                 log.error(
-                                        "AI 응답 저장 또는 SSE 완료 처리 중 오류가 발생했습니다. roomId={}",
+                                        "AI 응답 저장 또는 SSE 완료 처리 중 오류가 발생했습니다. roomId={} type={}",
                                         roomId,
-                                        exception
+                                        exception.getClass().getSimpleName()
                                 );
 
                                 try {
@@ -498,9 +499,9 @@ public class ChatStreamingExecutor {
             );
         } catch (Exception exception) {
             log.error(
-                    "완료된 AI 응답 저장 중 오류가 발생했습니다. roomId={}",
+                    "완료된 AI 응답 저장 중 오류가 발생했습니다. roomId={} type={}",
                     roomId,
-                    exception
+                    exception.getClass().getSimpleName()
             );
 
             try {
@@ -592,9 +593,9 @@ public class ChatStreamingExecutor {
             );
 
             log.warn(
-                    "완료된 AI 응답은 저장되었지만 SSE 처리 중 오류가 발생했습니다. roomId={}",
+                    "완료된 AI 응답은 저장되었지만 SSE 처리 중 오류가 발생했습니다. roomId={} type={}",
                     roomId,
-                    exception
+                    exception.getClass().getSimpleName()
             );
         }
 
@@ -654,8 +655,8 @@ public class ChatStreamingExecutor {
             );
 
             log.error(
-                    "RAG 출처 SSE 전송 중 오류가 발생했습니다.",
-                    exception
+                    "RAG 출처 SSE 전송 중 오류가 발생했습니다. type={}",
+                    exception.getClass().getSimpleName()
             );
 
             try {
@@ -723,9 +724,9 @@ public class ChatStreamingExecutor {
             );
 
             log.error(
-                    "영상 결과 SSE 전송 중 오류가 발생했습니다. videoCount={}",
+                    "영상 결과 SSE 전송 중 오류가 발생했습니다. videoCount={} type={}",
                     videoResults.size(),
-                    exception
+                    exception.getClass().getSimpleName()
             );
 
             try {
@@ -837,9 +838,9 @@ public class ChatStreamingExecutor {
             }
 
             log.error(
-                    "SSE 스트리밍 오류가 발생했습니다. roomId={}",
+                    "SSE 스트리밍 오류가 발생했습니다. roomId={} type={}",
                     roomId,
-                    error
+                    error.getClass().getSimpleName()
             );
         });
     }

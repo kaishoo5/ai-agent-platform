@@ -27,6 +27,13 @@ public class ChatRequest {
     private String videoStylePresetId;
 
     @com.fasterxml.jackson.annotation.JsonIgnore
+    private com.agent.aiagent.domain.chat.service.ContextToolPolicy toolRoutingPolicy;
+
+    public void setToolRoutingPolicy(com.agent.aiagent.domain.chat.service.ContextToolPolicy policy) {
+        this.toolRoutingPolicy = policy;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private boolean autoTitleSuppressed;
 
     @com.fasterxml.jackson.annotation.JsonIgnore

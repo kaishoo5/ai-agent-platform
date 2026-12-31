@@ -4,6 +4,7 @@ import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import com.agent.aiagent.infra.filesystem.FileSystemProperties;
+import com.agent.aiagent.infra.filesystem.LocalFileSafety;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -172,7 +173,7 @@ public class ReplaceMethodTool implements AgentTool {
                             )
                             .normalize();
 
-            if (!searchRoot.startsWith(workspaceRoot)) {
+            if (!LocalFileSafety.permits(workspaceRoot, searchRoot, false)) {
                 return ToolResult.failure(
                         "작업 폴더 외부의 파일은 수정할 수 없습니다."
                 );
@@ -356,13 +357,7 @@ public class ReplaceMethodTool implements AgentTool {
                             )
                     );
 
-            log.info(
-                    "Replace Method Tool 실행 완료. className={}, methodName={}, path={}, backupCreated={}",
-                    normalizedClassName,
-                    methodName,
-                    relativePath,
-                    createBackup
-            );
+            log.info("ReplaceMethodTool completed.");
 
             return ToolResult.success(
                     buildSuccessContent(
@@ -376,25 +371,13 @@ public class ReplaceMethodTool implements AgentTool {
                     )
             );
         } catch (IOException exception) {
-            log.error(
-                    "Replace Method Tool 실행 실패. className={}, methodName={}, path={}",
-                    className,
-                    methodName,
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("ReplaceMethodTool failed.");
 
             return ToolResult.failure(
                     "Java 메서드를 교체하는 중 파일 처리 오류가 발생했습니다."
             );
         } catch (Exception exception) {
-            log.error(
-                    "Replace Method Tool 처리 실패. className={}, methodName={}, path={}",
-                    className,
-                    methodName,
-                    displayRequestedPath(requestedPath),
-                    exception
-            );
+            log.error("ReplaceMethodTool failed.");
 
             return ToolResult.failure(
                     "메서드 교체 요청을 처리하는 중 오류가 발생했습니다."
@@ -421,6 +404,7 @@ public class ReplaceMethodTool implements AgentTool {
             return stream.filter(
                             Files::isRegularFile
                     )
+                    .filter(path -> LocalFileSafety.permits(searchRoot, path, false))
                     .filter(path ->
                             !isIgnoredPath(
                                     searchRoot,
