@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {useNavigate} from "react-router-dom";
 import {useChatStore} from "../../store/chatStore";
+import ProjectMemoryDialog from "./ProjectMemoryDialog";
 import ProjectSharedFilesDialog from "./ProjectSharedFilesDialog";
 import ChatProjectAiDialog from "./ChatProjectAiDialog";
 import type {ChatProject} from "../../types/chatProject";
@@ -17,6 +18,7 @@ function ChatRoomList({
                           onOpenSearch,
                       }: ChatRoomListProps) {
     const navigate = useNavigate();
+    const [memoryProject, setMemoryProject] = useState<ChatProject | null>(null);
     const [filesProject, setFilesProject] = useState<ChatProject | null>(null);
     const [aiProject, setAiProject] = useState<ChatProject | null>(null);
     const [projectDialog, setProjectDialog] = useState<ProjectDialogMode | null>(null);
@@ -550,6 +552,7 @@ function ChatRoomList({
                                 <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setProjectDialog({kind: "edit", project});}}>수정</button>
                                 <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setAiProject(project);}}>AI 설정</button>
                                 <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setFilesProject(project);}}>파일 관리</button>
+                                <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setMemoryProject(project);}}>프로젝트 기억 관리 ({project.memoryCount ?? 0})</button>
                                 <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setProjectDialog({kind: "delete", project});}}>삭제</button>
                             </div>}
                             {open && <div className="chat-project-rooms">
@@ -578,6 +581,7 @@ function ChatRoomList({
                     </>
                 )}
             </div>
+            {memoryProject && <ProjectMemoryDialog key={memoryProject.id} project={memoryProject} onClose={() => setMemoryProject(null)}/>}
             {filesProject && <ProjectSharedFilesDialog key={filesProject.id} project={filesProject} onClose={() => setFilesProject(null)}/>}
             {aiProject && <ChatProjectAiDialog project={aiProject} onClose={() => setAiProject(null)}/>}
             {projectDialog && <ChatProjectDialog mode={projectDialog} onClose={() => setProjectDialog(null)}/>}

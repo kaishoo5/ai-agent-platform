@@ -39,7 +39,7 @@ public class ChatAutoTitleService {
     }
 
     public static boolean eligibleResponse(ChatRequest request, String answer) {
-        return !request.isRegenerate() && !request.isAutoTitleSuppressed()
+        return !request.isRegenerate() && !request.isAutoTitleSuppressed() && !request.usedProjectMemory()
                 && answer != null && !answer.isBlank();
     }
 

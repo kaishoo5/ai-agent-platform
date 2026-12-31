@@ -234,13 +234,16 @@ public class ChatPersonaService {
             return new Snapshot(instructions, project == null ? null : project.getInstructions(), new ChatModelSelection(
                     selected.resolve(ChatModelType.TEXT, projectModels.resolve(ChatModelType.TEXT, defaults.textModelId())),
                     selected.resolve(ChatModelType.VISION, projectModels.resolve(ChatModelType.VISION, defaults.visionModelId()))),
-                    room.getProjectId(), room.projectRagEnabled(), room.projectRagConsent());
+                    room.getProjectId(), room.projectRagEnabled(), room.projectRagConsent(),
+                    project == null ? null : new com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot(room.getId(),
+                            project.getId(), project.memoryRevision(), room.membershipRevision(), project.memoryEnabled(),
+                            project.memoryAutomatic(), project.memoryConsent()));
         });
         activeRooms.merge(roomId, 1, Integer::sum);
         return new Lease(roomId, snapshot);
     }
 
-    private record Snapshot(String instructions, String projectInstructions, ChatModelSelection models, String projectId, boolean ragEnabled, boolean ragConsent) {
+    private record Snapshot(String instructions, String projectInstructions, ChatModelSelection models, String projectId, boolean ragEnabled, boolean ragConsent, com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot memory) {
     }
 
     public final class Lease implements AutoCloseable {
@@ -264,6 +267,7 @@ public class ChatPersonaService {
         public String projectId() { return snapshot.projectId(); }
         public boolean projectRagEnabled() { return snapshot.ragEnabled(); }
         public boolean projectRagConsent() { return snapshot.ragConsent(); }
+        public com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot projectMemory() { return snapshot.memory(); }
 
         public String modelId(ChatModelType type) {
             return snapshot.models().modelId(type);

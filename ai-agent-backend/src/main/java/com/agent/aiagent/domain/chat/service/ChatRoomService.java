@@ -71,7 +71,9 @@ public class ChatRoomService {
             String messageId,
             ChatMessageEditRequest request
     ) {
-        ChatRoom chatRoom = findRoom(roomId);
+        // Serialize edits with the source-message validation/marking performed by project Memory extraction.
+        ChatRoom chatRoom = chatRoomRepository.findForTitleUpdate(roomId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다."));
         String content = request == null ? null : request.content();
 
         if (content == null || content.isBlank()) {
@@ -210,7 +212,8 @@ public class ChatRoomService {
 
     @Transactional
     public void deleteRoom(String roomId) {
-        ChatRoom chatRoom = findRoom(roomId);
+        ChatRoom chatRoom = chatRoomRepository.findForTitleUpdate(roomId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다."));
         chatRoomRepository.delete(chatRoom);
     }
 

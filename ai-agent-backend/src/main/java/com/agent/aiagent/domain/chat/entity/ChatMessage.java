@@ -10,6 +10,7 @@ import java.util.UUID;
 
 @Getter
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "chat_message")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatMessage {
@@ -33,6 +34,9 @@ public class ChatMessage {
 
     @Column(name = "SOURCE_RESULT", columnDefinition = "LONGTEXT")
     private String sourceResult;
+
+    @Column(name = "PROJECT_CONTEXT_ID", length = 36)
+    private String projectContextId;
 
     @Column(name = "CREATED_AT", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -75,10 +79,17 @@ public class ChatMessage {
     ) {
         this.id = UUID.randomUUID().toString();
         this.room = room;
+        this.projectContextId = room == null ? null : room.getProjectId();
         this.role = role;
         this.content = content;
         this.videoResult = videoResult;
         this.sourceResult = sourceResult;
+    }
+
+    public void markProjectMemoryInput() {
+        if ("user".equalsIgnoreCase(role) && sourceResult == null) {
+            sourceResult = "[{\"sourceScope\":\"PROJECT_MEMORY_INPUT\"}]";
+        }
     }
 
     public void updateContent(

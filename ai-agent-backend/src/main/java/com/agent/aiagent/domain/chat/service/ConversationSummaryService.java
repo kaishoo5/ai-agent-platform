@@ -70,7 +70,7 @@ public class ConversationSummaryService {
 
             saveSummary(
                     roomId,
-                    newSummary
+                    newSummary, summaryTarget
             );
 
             log.info(
@@ -106,10 +106,16 @@ public class ConversationSummaryService {
                 );
 
         if (regenerate) {
+            if (!regenerationAllowed(chatRoom, chatMessages)) {
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                        "이전 프로젝트의 질문입니다. 새 질문으로 전송해 주세요.");
+            }
             removeLastAssistantMessage(
                     chatMessages
             );
         }
+
+        chatMessages.removeIf(message -> !permittedHistory(chatRoom, message));
 
         int recentStartIndex =
                 Math.max(
@@ -189,10 +195,15 @@ public class ConversationSummaryService {
                 );
 
         if (regenerate) {
+            if (!regenerationAllowed(chatRoom, chatMessages)) return null;
             removeLastAssistantMessage(
                     chatMessages
             );
         }
+
+        chatMessages.removeIf(message -> !permittedHistory(chatRoom, message)
+                || (message.getProjectContextId() != null && "user".equalsIgnoreCase(message.getRole())
+                && com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.explicitSave(message.getContent())));
 
         int summaryEndIndex =
                 chatMessages.size() - RECENT_MESSAGE_COUNT;
@@ -233,6 +244,18 @@ public class ConversationSummaryService {
                 chatRoom.getSummary(),
                 messagesToSummarize
         );
+    }
+
+    private boolean regenerationAllowed(ChatRoom room, List<ChatMessage> messages) {
+        return messages.stream().filter(m -> "user".equalsIgnoreCase(m.getRole())).reduce((a, b) -> b)
+                .map(m -> !ProjectRagHistory.memoryInput(m)
+                        && (m.getProjectContextId() == null || java.util.Objects.equals(room.getProjectId(), m.getProjectContextId())))
+                .orElse(true);
+    }
+
+    private boolean permittedHistory(ChatRoom room, ChatMessage message) {
+        return (message.getProjectContextId() == null || java.util.Objects.equals(room.getProjectId(), message.getProjectContextId()))
+                && !ProjectRagHistory.grounded(message) && !ProjectRagHistory.memoryInput(message);
     }
 
     private String generateSummary(
@@ -389,19 +412,16 @@ public class ConversationSummaryService {
         );
     }
 
-    private void saveSummary(
-            String roomId,
-            String summary
-    ) {
+    private void saveSummary(String roomId, String summary, SummaryTarget target) {
         transactionTemplate.executeWithoutResult(status -> {
-            ChatRoom chatRoom =
-                    findRoom(
-                            roomId
-                    );
-
-            chatRoom.updateSummary(
-                    summary
-            );
+            ChatRoom chatRoom = chatRoomRepository.findForTitleUpdate(roomId).orElse(null);
+            if (chatRoom == null || !java.util.Objects.equals(chatRoom.getSummary(), target.existingSummary())) return;
+            // A delayed summary must not reintroduce source text classified as project memory by
+            // a successful concurrent extractor, nor resurrect a cache cleared by project movement.
+            var ids = target.messages().stream().map(ChatMessage::getId).toList();
+            var current = chatMessageRepository.findAllById(ids);
+            if (current.size() != ids.size() || current.stream().anyMatch(m -> !permittedHistory(chatRoom, m))) return;
+            chatRoom.updateSummary(summary);
         });
     }
 

@@ -81,6 +81,28 @@ public class ToolCallingExecutor {
     private final VideoEditVersionRepository videoEditVersionRepository;
     private final VideoStylePresetService videoStylePresetService;
 
+    public SseEmitter executeProjectMemorySave(SseEmitter emitter, ChatRequest request, String question) {
+        if (request.isRegenerate()) {
+            request.suppressAutoTitle();
+            return chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                    "기존 기억 저장 요청의 답변 재생성으로는 다시 저장하지 않습니다. 새 저장 요청을 보내 주세요.", List.of(), List.of());
+        }
+        String fact = com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.fact(question);
+        if (fact == null || request.getProjectMemorySnapshot() == null)
+            return chatStreamingExecutor.executeCompletedResponse(emitter, request, "명시적인 프로젝트 기억 저장 요청이 필요합니다.", List.of(), List.of());
+        String lower = fact.toLowerCase(java.util.Locale.ROOT);
+        String category = lower.contains("들여쓰기") || lower.contains("규칙") || lower.contains("indent") ? "RULE"
+                : lower.contains("완료") || lower.contains("진행") ? "PROGRESS"
+                : lower.matches("(?s).*(java|spring|react|mariadb|mysql|postgres|\\bdb\\b|기술 스택).*") ? "TECH_STACK" : "OTHER";
+        String topic = fact.substring(0, Math.min(120, fact.length()));
+        request.suppressAutoTitle();
+        List<ToolResult> results = toolCallProcessor.execute(List.of(new ChatModelToolCall("project_memory_save",
+                Map.of("category", category, "topic", topic))),
+                new ToolExecutionContext(request.getRoomId(), List.of(), null, null, request.getProjectMemorySnapshot(), question));
+        String response = results == null || results.isEmpty() ? "프로젝트 기억을 저장하지 못했습니다." : results.getFirst().content();
+        return chatStreamingExecutor.executeCompletedResponse(emitter, request, response, List.of(), List.of());
+    }
+
     public SseEmitter execute(
             ChatRequest request,
             ChatModelRequest chatModelRequest
@@ -457,6 +479,11 @@ public class ToolCallingExecutor {
                         round,
                         videoResults.size()
                 );
+
+                if (request.hasProjectMemorySelection()) {
+                    return chatStreamingExecutor.execute(emitter, request, createFinalRequest(currentRequest, attachmentSourceGroundings),
+                            videoResults, safeSources);
+                }
 
                 if (isGeminiSelected(currentRequest)) {
                     log.info(
@@ -1508,6 +1535,9 @@ public class ToolCallingExecutor {
             List<VideoResult> videoResults,
             List<ChatSource> safeSources
     ) {
+        if (request.hasProjectMemorySelection()) {
+            return chatStreamingExecutor.execute(emitter, request, finalRequest, videoResults, safeSources);
+        }
         if (isGeminiSelected(finalRequest)) {
             log.info("Gemini Tool Calling 최종 답변 SSE 스트리밍 시작.");
 

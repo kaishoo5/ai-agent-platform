@@ -91,9 +91,12 @@ public class OllamaClient {
         });
     }
 
-    public List<List<Double>> embed(
-            List<String> inputs
-    ) {
+    public List<List<Double>> embed(List<String> inputs) {
+        if (inputs == null || inputs.isEmpty()) return List.of();
+        return embedForModel(modelSettingsService.getEmbeddingModel(), inputs);
+    }
+
+    public List<List<Double>> embedForModel(String model, List<String> inputs) {
         if (
                 inputs == null
                         || inputs.isEmpty()
@@ -103,7 +106,7 @@ public class OllamaClient {
 
         OllamaEmbeddingRequest request =
                 new OllamaEmbeddingRequest(
-                        modelSettingsService.getEmbeddingModel(),
+                        model,
                         inputs
                 );
 

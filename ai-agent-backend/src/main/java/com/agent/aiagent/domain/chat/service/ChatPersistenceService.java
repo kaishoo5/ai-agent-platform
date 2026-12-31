@@ -30,11 +30,11 @@ public class ChatPersistenceService {
     private final GeneratedFileService generatedFileService;
     private final ChatTitleSettingsService chatTitleSettingsService;
 
-    public void saveUserMessage(
+    public String saveUserMessage(
             String roomId,
             String content
     ) {
-        transactionTemplate.executeWithoutResult(status -> {
+        return transactionTemplate.execute(status -> {
             ChatRoom chatRoom =
                     chatRoomRepository.findForTitleUpdate(roomId)
                             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다."));
@@ -52,9 +52,11 @@ public class ChatPersistenceService {
                             content
                     );
 
-            chatMessageRepository.save(
-                    chatMessage
-            );
+            if (chatRoom.getProjectId() != null
+                    && com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.explicitSave(content)) {
+                chatMessage.markProjectMemoryInput();
+            }
+            chatMessageRepository.save(chatMessage);
 
             if (
                     isFirstUserMessage
@@ -71,6 +73,7 @@ public class ChatPersistenceService {
             }
 
             chatRoom.touch();
+            return chatMessage.getId();
         });
     }
 
@@ -253,8 +256,10 @@ public class ChatPersistenceService {
                         ? assistantContent.toString()
                         : "응답이 중단되었습니다.";
 
-        saveAssistantMessage(roomId, content, null, request.usedProjectRag()
-                ? ProjectRagHistory.serialize(request.getProjectRagSources()) : null);
+        java.util.List<com.agent.aiagent.domain.rag.model.ChatSource> references = new java.util.ArrayList<>();
+        if (request.usedProjectRag()) references.addAll(request.getProjectRagSources());
+        if (request.usedProjectMemory()) references.addAll(request.getUsedProjectMemories());
+        saveAssistantMessage(roomId, content, null, references.isEmpty() ? null : ProjectRagHistory.serialize(references));
 
         log.info(
                 "중단된 AI 응답을 저장했습니다. roomId={}, contentLength={}",

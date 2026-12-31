@@ -12,7 +12,7 @@ import com.agent.aiagent.provider.chat.ChatModelProvider;
 import com.agent.aiagent.provider.chat.ChatModelRequest;
 import com.agent.aiagent.provider.chat.ChatModelFailure;
 import com.agent.aiagent.domain.usage.BudgetBlockedException;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
@@ -26,7 +26,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class ChatStreamingExecutor {
 
     private static final long SSE_TIMEOUT = 3_600_000L; // 1시간
@@ -37,6 +36,28 @@ public class ChatStreamingExecutor {
     private final ChatFileRepository chatFileRepository;
     private final ObjectMapper objectMapper;
     private final ChatAutoTitleService chatAutoTitleService;
+
+    private final com.agent.aiagent.domain.memory.service.ProjectMemoryService projectMemory;
+
+    public ChatStreamingExecutor(ChatModelProvider chatModelProvider, ChatPersistenceService chatPersistenceService,
+                                 AgentMemoryService agentMemoryService, ChatFileRepository chatFileRepository,
+                                 ObjectMapper objectMapper, ChatAutoTitleService chatAutoTitleService) {
+        this(chatModelProvider, chatPersistenceService, agentMemoryService, chatFileRepository, objectMapper, chatAutoTitleService, null);
+    }
+
+    @Autowired
+    public ChatStreamingExecutor(ChatModelProvider chatModelProvider, ChatPersistenceService chatPersistenceService,
+                                 AgentMemoryService agentMemoryService, ChatFileRepository chatFileRepository,
+                                 ObjectMapper objectMapper, ChatAutoTitleService chatAutoTitleService,
+                                 com.agent.aiagent.domain.memory.service.ProjectMemoryService projectMemory) {
+        this.chatModelProvider = chatModelProvider;
+        this.chatPersistenceService = chatPersistenceService;
+        this.agentMemoryService = agentMemoryService;
+        this.chatFileRepository = chatFileRepository;
+        this.objectMapper = objectMapper;
+        this.chatAutoTitleService = chatAutoTitleService;
+        this.projectMemory = projectMemory;
+    }
 
     public SseEmitter createEmitter() {
         return new SseEmitter(
@@ -86,12 +107,8 @@ public class ChatStreamingExecutor {
                 new AtomicBoolean(false);
         AtomicBoolean modelCompletedNormally = new AtomicBoolean(false);
 
-        List<ChatSource> safeSources =
-                sources == null
-                        ? List.of()
-                        : List.copyOf(
-                        sources
-                );
+        var prepared = com.agent.aiagent.domain.memory.service.ProjectMemoryPrompt.prepare(request, chatModelRequest, sources);
+        List<ChatSource> safeSources = prepared.references();
 
         List<VideoResult> safeVideoResults =
                 videoResults == null
@@ -122,7 +139,7 @@ public class ChatStreamingExecutor {
 
         Disposable disposable = chatModelProvider
                 .chat(
-                        chatModelRequest
+                        prepared.request()
                 )
                 .subscribe(
                         response -> {
@@ -322,7 +339,7 @@ public class ChatStreamingExecutor {
                                     }
 
                                     try (var ignored = usageContext.open()) {
-                                        refreshAgentMemory(request, assistantContent.toString());
+                                        refreshAgentMemory(request, assistantContent.toString(), modelCompletedNormally.get() && !terminated.get());
                                     }
                                 }
 
@@ -470,7 +487,7 @@ public class ChatStreamingExecutor {
 
             refreshAgentMemory(
                     request,
-                    safeContent
+                    safeContent, !request.isAutoTitleSuppressed()
             );
 
             log.debug(
@@ -851,7 +868,8 @@ public class ChatStreamingExecutor {
 
     private void refreshAgentMemory(
             ChatRequest request,
-            String assistantContent
+            String assistantContent,
+            boolean normal
     ) {
         String roomId =
                 request.getRoomId();
@@ -880,6 +898,15 @@ public class ChatStreamingExecutor {
                         .orElse(null);
 
         UsageContext context = UsageContext.current().forRoom(roomId).withType(UsageType.MEMORY);
+        if (request.getProjectMemorySnapshot() != null || request.getRagProjectId() != null) {
+            var snapshot = request.getProjectMemorySnapshot();
+            if (projectMemory != null && snapshot != null && snapshot.automatic() && snapshot.enabled() && normal
+                    && !request.isRegenerate() && !request.isAutoTitleSuppressed()
+                    && (request.getFileIds() == null || request.getFileIds().isEmpty())) {
+                Thread.startVirtualThread(context.wrap(() -> projectMemory.autoExtract(snapshot, userContent, assistantContent, request.getPersistedUserMessageId())));
+            }
+            return; // never extract a project conversation into global Memory
+        }
         Thread.startVirtualThread(context.wrap(() ->
                 agentMemoryService.refreshFromConversation(roomId, userContent, assistantContent)
         ));

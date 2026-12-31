@@ -66,7 +66,7 @@ public class ToolExecutor {
                         : request.context();
 
         try {
-            if ("attachment_search".equals(toolName)) {
+            if ("attachment_search".equals(toolName) || "project_memory_save".equals(toolName)) {
                 log.debug("Tool 실행 시작. toolName={}", toolName);
             } else {
                 log.info(
