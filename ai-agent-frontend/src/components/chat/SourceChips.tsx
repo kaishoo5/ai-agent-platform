@@ -24,7 +24,7 @@ function isFileSource(source: ChatSource): boolean {
 }
 
 function sourceKey(source: ChatSource): string {
-    return JSON.stringify([source.fileId, source.chunkIndex, source.chunkId, source.startMillis, source.endMillis]);
+    return JSON.stringify([source.sourceScope ?? "ROOM", source.projectId, source.fileId, source.chunkIndex, source.chunkId, source.startMillis, source.endMillis]);
 }
 
 export default function SourceChips({sources, roomId, messageId, sourcesPersisted}: SourceChipsProps) {
@@ -49,10 +49,10 @@ export default function SourceChips({sources, roomId, messageId, sourcesPersiste
 
                 <div className="source-chips-list">
                     {fileSources.map(({source, index}) => {
-                        const label = `${source.fileName} · ${getSourceLocation(source)}`;
+                        const label = `${source.sourceScope === "PROJECT" ? "프로젝트 파일 · " : ""}${source.fileName} · ${getSourceLocation(source)}`;
                         const children = <>
                             <span className="source-chip-type">
-                                {source.extension?.toUpperCase() || "FILE"}
+                                {source.sourceScope === "PROJECT" ? "📁 프로젝트" : source.extension?.toUpperCase() || "FILE"}
                             </span>
                             <span className="source-chip-name">{source.fileName}</span>
                             <span className="source-chip-location">{getSourceLocation(source)}</span>

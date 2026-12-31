@@ -3,6 +3,7 @@ export type RagSearchMode = "HYBRID" | "VECTOR" | "KEYWORD";
 export interface RagSearchInspectorRequest {
     roomId: string;
     fileIds: string[];
+    projectFileIds?: string[];
     question: string;
     topK: number;
     mode: RagSearchMode;
@@ -34,6 +35,8 @@ export interface RagSearchParameters {
 
 export interface RagSearchHit {
     chunkId: string;
+    sourceScope?: "ROOM" | "PROJECT";
+    projectId?: string | null;
     rank: number;
     fileId: string;
     fileName: string;

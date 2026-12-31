@@ -27,7 +27,9 @@ public record RagSearchInspectorResponse(
             Long startMillis,
             Long endMillis,
             String content,
-            String chunkId
+            String chunkId,
+            String sourceScope,
+            String projectId
     ) {
     }
 }

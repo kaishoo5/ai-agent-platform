@@ -147,6 +147,7 @@ public class ConversationSummaryService {
         }
 
         recentMessages.stream()
+                .filter(message -> !ProjectRagHistory.grounded(message))
                 .map(chatMessage ->
                         new ChatModelMessage(
                                 chatMessage.getRole().toLowerCase(
@@ -209,6 +210,7 @@ public class ConversationSummaryService {
                                 summaryEndIndex
                         )
                         .stream()
+                        .filter(message -> !ProjectRagHistory.grounded(message))
                         .filter(chatMessage ->
                                 summaryUpdatedAt == null
                                         || chatMessage.getCreatedAt()

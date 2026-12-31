@@ -21,4 +21,14 @@ public class SourcePreviewController {
     ) {
         return service.preview(roomId, messageId, sourceIndex, chunkIndex);
     }
+    @GetMapping("/{sourceIndex}/stream")
+    public org.springframework.http.ResponseEntity<org.springframework.core.io.Resource> projectStream(
+            @PathVariable String roomId, @PathVariable String messageId, @PathVariable int sourceIndex) {
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType("video/mp4"))
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "no-store")
+                .body(service.projectStream(roomId, messageId, sourceIndex));
+    }
+
 }

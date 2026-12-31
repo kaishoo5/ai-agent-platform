@@ -104,7 +104,7 @@ public class ChatProjectService {
             // Update only membership; no recreation, message reads or timestamp changes.
             rooms.moveProject(roomId, projectId);
             return new ChatRoomResponse(room.getId(), room.getTitle(), room.isPinned(), room.getCreatedAt(),
-                    room.getUpdatedAt(), room.getTitleState(), room.getPersonaId(), room.modelSelection(), projectId, room.effectivePersonaMode());
+                    room.getUpdatedAt(), room.getTitleState(), room.getPersonaId(), room.modelSelection(), projectId, room.effectivePersonaMode(), room.projectRagEnabled(), false);
         });
     }
 

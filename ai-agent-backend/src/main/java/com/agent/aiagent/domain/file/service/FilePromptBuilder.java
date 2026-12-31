@@ -22,8 +22,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class FilePromptBuilder {
 
-    private static final int MAX_FILE_CONTENT_LENGTH = 20_000;
-    private static final int MAX_TOTAL_CONTENT_LENGTH = 60_000;
+    public static final int MAX_FILE_CONTENT_LENGTH = 20_000;
+    public static final int MAX_TOTAL_CONTENT_LENGTH = 60_000;
     private static final int SEARCH_TOP_K_PER_QUERY = 6;
     private static final int RERANK_CANDIDATE_COUNT = 12;
     private static final int FINAL_TOP_K = 5;

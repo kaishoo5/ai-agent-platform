@@ -15,6 +15,11 @@ public class RagSearchInspectorController {
 
     private final RagSearchInspectorService service;
 
+    @GetMapping("/rooms/{roomId}/project-files")
+    public java.util.List<RagSearchInspectorService.ProjectFileOption> projectFiles(@PathVariable String roomId) {
+        return service.projectOptions(roomId);
+    }
+
     @PostMapping("/compare")
     public RagSearchComparisonResponse compare(@Valid @RequestBody RagSearchInspectorRequest request) {
         return service.compare(request);

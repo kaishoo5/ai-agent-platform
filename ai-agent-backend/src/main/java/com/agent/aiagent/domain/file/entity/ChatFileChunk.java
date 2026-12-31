@@ -25,7 +25,7 @@ import java.time.LocalDateTime;
         access = AccessLevel.PROTECTED
 )
 @AllArgsConstructor
-public class ChatFileChunk {
+public class ChatFileChunk implements com.agent.aiagent.domain.rag.model.RagChunk {
 
     @Id
     @Column(

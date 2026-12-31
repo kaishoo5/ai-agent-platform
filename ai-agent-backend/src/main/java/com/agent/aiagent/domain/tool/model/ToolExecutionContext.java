@@ -5,7 +5,8 @@ import java.util.List;
 public record ToolExecutionContext(
         String roomId,
         List<String> fileIds,
-        String videoStylePresetId
+        String videoStylePresetId,
+        ProjectScope projectScope
 ) {
 
     public ToolExecutionContext {
@@ -13,6 +14,17 @@ public record ToolExecutionContext(
                 fileIds == null
                         ? List.of()
                         : List.copyOf(fileIds);
+    }
+
+    public record ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question,
+                               java.util.concurrent.atomic.AtomicBoolean lookupClaim) {
+        public ProjectScope(String projectId, boolean enabled, boolean consent, String modelId, String question) {
+            this(projectId, enabled, consent, modelId, question, new java.util.concurrent.atomic.AtomicBoolean());
+        }
+    }
+
+    public ToolExecutionContext(String roomId, List<String> fileIds, String videoStylePresetId) {
+        this(roomId, fileIds, videoStylePresetId, null);
     }
 
     public ToolExecutionContext(String roomId, List<String> fileIds) {
