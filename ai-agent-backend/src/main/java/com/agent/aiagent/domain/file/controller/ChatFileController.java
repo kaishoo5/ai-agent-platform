@@ -80,6 +80,7 @@ public class ChatFileController {
     public SseEmitter progress(
             @PathVariable String fileId
     ) {
+        chatFileService.requireChatFile(fileId);
         return fileAnalysisProgressService.subscribe(
                 fileId
         );
@@ -90,6 +91,7 @@ public class ChatFileController {
     public void cancel(
             @PathVariable String fileId
     ) {
+        chatFileService.requireChatFile(fileId);
         chatFileAnalysisExecutor.cancel(
                 fileId
         );

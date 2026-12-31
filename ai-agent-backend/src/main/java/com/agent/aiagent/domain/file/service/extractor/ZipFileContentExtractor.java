@@ -1,6 +1,6 @@
 package com.agent.aiagent.domain.file.service.extractor;
 
-import com.agent.aiagent.domain.file.entity.ChatFile;
+import com.agent.aiagent.domain.file.entity.FileAnalysisSource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -181,7 +181,7 @@ public class ZipFileContentExtractor implements FileContentExtractor {
 
     @Override
     public String extract(
-            ChatFile chatFile
+            FileAnalysisSource chatFile
     ) {
         Path zipPath =
                 Path.of(
@@ -393,7 +393,7 @@ public class ZipFileContentExtractor implements FileContentExtractor {
      */
     private List<String> collectCandidatePaths(
             Path zipPath,
-            ChatFile chatFile
+            FileAnalysisSource chatFile
     ) {
         List<String> candidates =
                 new ArrayList<>();

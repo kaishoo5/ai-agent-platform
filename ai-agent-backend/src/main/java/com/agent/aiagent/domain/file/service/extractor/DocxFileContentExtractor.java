@@ -1,6 +1,6 @@
 package com.agent.aiagent.domain.file.service.extractor;
 
-import com.agent.aiagent.domain.file.entity.ChatFile;
+import com.agent.aiagent.domain.file.entity.FileAnalysisSource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
@@ -23,7 +23,7 @@ public class DocxFileContentExtractor implements FileContentExtractor {
     }
 
     @Override
-    public String extract(ChatFile chatFile) {
+    public String extract(FileAnalysisSource chatFile) {
         Path filePath =
                 Path.of(chatFile.getStoredPath());
 

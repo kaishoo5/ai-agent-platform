@@ -1,5 +1,6 @@
-import {useEffect} from "react";
+import {useEffect, useState} from "react";
 
+import ProjectSharedFilesDialog from "../../components/chat/ProjectSharedFilesDialog";
 import ChatBudgetBanner from "../../components/chat/ChatBudgetBanner";
 import ChatRoomModelSelector from "../../components/chat/ChatRoomModelSelector";
 import ChatPersonaSelector from "../../components/chat/ChatPersonaSelector";
@@ -8,6 +9,7 @@ import ChatMessageList from "../../components/chat/ChatMessageList";
 import {useChatStore} from "../../store/chatStore";
 
 function ChatPage() {
+    const [filesProjectId, setFilesProjectId] = useState<string | null>(null);
     const loadRooms = useChatStore(
         (state) => state.loadRooms,
     );
@@ -48,6 +50,8 @@ function ChatPage() {
                     <span title={project?.name}>
                         {project ? `${project.icon} ${project.name}` : "AI Agent Workspace"}
                     </span>
+                    {project && <button type="button" className="project-files-header-button"
+                        onClick={() => setFilesProjectId(project.id)}>프로젝트 파일 {project.sharedFileCount ?? 0}개</button>}
                 </div>
 
                 {activeRoom && <div className="chat-header-model-controls">
@@ -77,6 +81,8 @@ function ChatPage() {
             <ChatMessageList />
 
             <ChatInput />
+            {project && filesProjectId === project.id && <ProjectSharedFilesDialog key={project.id} project={project}
+                onClose={() => setFilesProjectId(null)}/>}
         </div>
     );
 }

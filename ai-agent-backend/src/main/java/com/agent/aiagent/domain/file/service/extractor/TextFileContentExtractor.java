@@ -1,6 +1,6 @@
 package com.agent.aiagent.domain.file.service.extractor;
 
-import com.agent.aiagent.domain.file.entity.ChatFile;
+import com.agent.aiagent.domain.file.entity.FileAnalysisSource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -44,7 +44,7 @@ public class TextFileContentExtractor implements FileContentExtractor {
     }
 
     @Override
-    public String extract(ChatFile chatFile) {
+    public String extract(FileAnalysisSource chatFile) {
         try {
             return Files.readString(
                     Path.of(chatFile.getStoredPath()),

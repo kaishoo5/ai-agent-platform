@@ -19,6 +19,12 @@ public interface ChatProjectRepository extends JpaRepository<ChatProject, String
     @Query("select p.defaultPersonaId, count(p) from ChatProject p where p.defaultPersonaId is not null group by p.defaultPersonaId")
     java.util.List<Object[]> countDefaultPersonaLinks();
 
+    @Query("select count(f) from ProjectSharedFile f where f.projectId = :id")
+    long countSharedFiles(@Param("id") String id);
+
+    @Query("select f.projectId, count(f) from ProjectSharedFile f group by f.projectId")
+    java.util.List<Object[]> sharedFileCounts();
+
     boolean existsByNameKey(String nameKey);
     boolean existsByNameKeyAndIdNot(String nameKey, String id);
 

@@ -1,6 +1,6 @@
 package com.agent.aiagent.domain.file.service.extractor;
 
-import com.agent.aiagent.domain.file.entity.ChatFile;
+import com.agent.aiagent.domain.file.entity.FileAnalysisSource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -16,7 +16,7 @@ public class FileContentExtractorManager {
 
     private final List<FileContentExtractor> extractors;
 
-    public String extract(ChatFile chatFile) {
+    public String extract(FileAnalysisSource chatFile) {
         String extension =
                 chatFile.getExtension();
 

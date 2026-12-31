@@ -158,3 +158,27 @@
 .project-ai-dialog > p {
     overflow-wrap: anywhere;
 }
+
+.shared-files-dialog {width: min(780px, calc(100vw - 24px));}
+.shared-files-summary {display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; overflow-wrap: anywhere;}
+.shared-files-drop {display: flex; flex-direction: column; align-items: center; gap: 8px; border: 1px dashed var(--theme-border); border-radius: 8px; padding: 16px; text-align: center;}
+.shared-files-drop label {text-align: left;}
+.shared-file-filters {display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0;}
+.shared-file-filters input {flex: 1 1 180px;}
+.shared-file-filters select {background: var(--theme-input); color: var(--theme-text); border: 1px solid var(--theme-border); border-radius: 6px; padding: 7px;}
+.shared-file-list {display: grid; gap: 8px; max-height: 40vh; overflow: auto;}
+.shared-file-row {display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px; border: 1px solid var(--theme-border); border-radius: 8px; overflow-wrap: anywhere;}
+.shared-file-title {display: flex; align-items: center; gap: 8px; min-width: 0;}
+.shared-file-title .shared-file-name {flex: 1; text-align: left; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: none;}
+.shared-file-actions {display: flex; flex-wrap: wrap; align-items: center; gap: 8px;}
+.shared-file-actions a {color: inherit; text-decoration: underline;}
+.shared-file-preview {display: flex; flex-direction: column; gap: 8px; margin-top: 8px; overflow-wrap: anywhere;}
+.shared-file-preview img, .shared-file-preview video {max-width: 100%; max-height: 320px; object-fit: contain;}
+.shared-file-preview pre {max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--theme-input); padding: 10px; border-radius: 6px;}
+.shared-file-error {white-space: pre-wrap; overflow-wrap: anywhere;}
+.project-files-header-button {background: transparent; color: inherit; border: 1px solid var(--theme-border); border-radius: 5px; padding: 4px 7px; font-size: 12px; cursor: pointer; align-self: flex-start;}
+@media (max-width: 600px) {
+    .shared-files-dialog {padding: 12px;}
+    .shared-file-list {max-height: 34vh;}
+    .shared-file-filters select {flex: 1 1 100px; min-width: 0;}
+}
