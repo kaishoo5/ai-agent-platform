@@ -21,6 +21,7 @@ export default function ProjectMemoryDialog({project, onClose}: {project: ChatPr
     const navigate = useNavigate();
     const dialog = useRef<HTMLDialogElement>(null);
     const pending = useRef(false);
+    const formRef = useRef<HTMLFormElement>(null);
     const [data, setData] = useState<ProjectMemoryState | null>(null);
     const [revision, setRevision] = useState(0);
     const [busy, setBusy] = useState(false);
@@ -70,13 +71,17 @@ export default function ProjectMemoryDialog({project, onClose}: {project: ChatPr
         const next = {...data.settings, ...change};
         if (change.consent && !window.confirm("Gemini 등 외부 AI 모델에 이 프로젝트 기억과 자동 추출 문맥을 전달할 수 있습니다. 비용이 발생할 수 있습니다. 동의하시겠습니까?")) return;
         void perform(async () => {
-            await setProjectMemorySettings(project.id, {enabled: next.enabled, automatic: next.automatic, consent: next.consent});
+            const saved = await setProjectMemorySettings(project.id, {enabled: next.enabled, automatic: next.automatic,
+                consent: next.consent, expectedRevision: data.settings.revision});
+            setData(current => current ? {...current, settings: saved} : current);
             setNotice("기억 설정을 저장했습니다.");
         });
     }
     function edit(item: ProjectMemoryItem) {
         setEditing(item.id);
         setDraft({category: item.category, topic: item.topic, content: item.content, pinned: item.pinned, expectedUpdatedAt: item.updatedAt});
+        formRef.current?.scrollIntoView({block: "nearest"});
+        formRef.current?.querySelector<HTMLInputElement>("input[type=text], input:not([type])")?.focus();
     }
     function save(event: FormEvent) {
         event.preventDefault();
@@ -128,6 +133,9 @@ export default function ProjectMemoryDialog({project, onClose}: {project: ChatPr
         onCancel={event => {event.preventDefault();if (!busy) onClose();}}>
         <header><h2>프로젝트 기억 관리</h2><button type="button" aria-label="닫기" disabled={busy} onClick={onClose}>×</button></header>
         <p><strong>{project.icon} {project.name}</strong> · {data?.count ?? 0}개 기억</p>
+        {notice && <p role="status">{notice}</p>}
+        {error && <p role="alert" className="project-error">{error}</p>}
+        {busy && <p role="status">기억 요청 처리 중...</p>}
         <p>같은 프로젝트의 채팅방만 기억을 참고합니다. 전역 Memory는 별도로 유지됩니다.</p>
         {data ? <>
             {!data.settings.globalEnabled && <p role="status">전역 Memory가 OFF이므로 자동 추출 및 주입은 중단됩니다. 등록된 기억은 보존됩니다.</p>}
@@ -140,7 +148,7 @@ export default function ProjectMemoryDialog({project, onClose}: {project: ChatPr
                     onChange={e => settings({consent: e.target.checked})}/> 외부 모델 전송 동의 (Gemini · Cloud)</label>
             </div>
             <small>외부 전송 미동의 상태에서는 로컬 Ollama 모델만 프로젝트 기억을 사용할 수 있습니다.</small>
-            <form onSubmit={save}>
+            <form ref={formRef} onSubmit={save}>
                 <strong>{editing ? "기억 수정" : "기억 직접 등록"}</strong>
                 <label>카테고리<select value={draft.category} disabled={busy} onChange={e => setDraft({...draft, category: e.target.value as MemoryCategory})}>
                     {Object.entries(memoryCategories).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
@@ -180,8 +188,5 @@ export default function ProjectMemoryDialog({project, onClose}: {project: ChatPr
                 </div>
             </article>)}</div>
         </> : !error && <p role="status">기억 조회 중...</p>}
-        {notice && <p role="status">{notice}</p>}
-        {error && <p role="alert" className="project-error">{error}</p>}
-        {busy && <p role="status">기억 요청 처리 중...</p>}
     </dialog>, document.body);
 }

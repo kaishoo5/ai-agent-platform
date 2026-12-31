@@ -30,16 +30,6 @@ public class ChatPersistenceService {
     private final GeneratedFileService generatedFileService;
     private final ChatTitleSettingsService chatTitleSettingsService;
 
-    public void validateRegenerationProject(String roomId) {
-        ChatRoom room = findRoom(roomId);
-        chatMessageRepository.findAllByRoomIdOrderByCreatedAtAsc(roomId).stream()
-                .filter(message -> USER_ROLE.equalsIgnoreCase(message.getRole())).reduce((a, b) -> b)
-                .ifPresent(message -> {
-                    if (message.getProjectContextId() != null && !java.util.Objects.equals(message.getProjectContextId(), room.getProjectId()))
-                        throw new ResponseStatusException(HttpStatus.CONFLICT, "이전 프로젝트의 질문입니다. 새 질문으로 전송해 주세요.");
-                });
-    }
-
     public void saveUserMessage(
             String roomId,
             String content

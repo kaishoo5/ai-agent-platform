@@ -155,7 +155,6 @@ public class ChatOrchestrator {
                 );
             }
 
-            if (request.isRegenerate()) chatPersistenceService.validateRegenerationProject(roomId);
             if (request.getProjectMemorySnapshot() != null && com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.explicitSave(userContent)) {
                 toolCallingExecutor.executeProjectMemorySave(emitter, request, userContent);
                 return;

@@ -48,7 +48,7 @@ const itemPath = (projectId: string, id: string) => `${path(projectId)}/${encode
 
 export const getProjectMemory = async (projectId: string, signal?: AbortSignal) =>
     (await api.get<ProjectMemoryState>(path(projectId), {signal})).data;
-export const setProjectMemorySettings = async (projectId: string, value: Pick<ProjectMemorySettings, "enabled" | "automatic" | "consent">) =>
+export const setProjectMemorySettings = async (projectId: string, value: Pick<ProjectMemorySettings, "enabled" | "automatic" | "consent"> & {expectedRevision: number}) =>
     (await api.put<ProjectMemorySettings>(path(projectId) + "/settings", value)).data;
 export const createProjectMemory = async (projectId: string, value: ProjectMemoryDraft) =>
     (await api.post<{item: ProjectMemoryItem; duplicate: boolean}>(path(projectId), value)).data;

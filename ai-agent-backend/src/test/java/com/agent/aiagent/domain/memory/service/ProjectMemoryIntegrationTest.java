@@ -92,6 +92,10 @@ class ProjectMemoryIntegrationTest {
         return new ProjectMemoryService.Draft("TECH_STACK", topic, content, pin, null);
     }
 
+    private ProjectMemoryService.Settings changeSettings(String id, boolean enabled, boolean automatic, boolean consent) {
+        return service.updateSettings(id, new ProjectMemoryService.SettingsRequest(enabled, automatic, consent, service.state(id).settings().revision()));
+    }
+
     private static void denied(HttpStatus status, Runnable action) {
         assertThatThrownBy(action::run).isInstanceOfSatisfying(ResponseStatusException.class,
                 error -> assertThat(error.getStatusCode()).isEqualTo(status));
@@ -143,10 +147,13 @@ class ProjectMemoryIntegrationTest {
         assertThat(service.select(snapshot(room), "Java", "ollama:fixture")).hasSize(1);
         verifyNoInteractions(ollama, model);
         assertThat(service.select(snapshot(room), "Java", "ollama:fixture-cloud")).isEmpty();
-        service.updateSettings(a, new ProjectMemoryService.SettingsRequest(true, false, true));
+        changeSettings(a, true, false, true);
         assertThat(service.select(snapshot(room), "Java", "gemini:fixture")).hasSize(1);
         var stale = snapshot(room);
-        service.updateSettings(a, new ProjectMemoryService.SettingsRequest(true, false, false));
+        changeSettings(a, true, false, false);
+        denied(HttpStatus.CONFLICT, () -> service.updateSettings(a,
+                new ProjectMemoryService.SettingsRequest(true, true, true, stale.revision())));
+        assertThat(service.state(a).settings().consent()).isFalse();
         assertThat(service.select(stale, "Java", "gemini:fixture")).isEmpty();
         assertThat(service.select(snapshot(room), "Java", "gemini:fixture")).isEmpty();
         globalSettings.updateEnabled(false);
@@ -154,7 +161,7 @@ class ProjectMemoryIntegrationTest {
         denied(HttpStatus.CONFLICT, () -> service.explicit(snapshot(room), "Java 26을 기억해줘", "TECH_STACK", "Java"));
         assertThat(service.state(a).count()).isEqualTo(1);
         globalSettings.updateEnabled(true);
-        service.updateSettings(a, new ProjectMemoryService.SettingsRequest(false, true, true));
+        changeSettings(a, false, true, true);
         assertThat(service.select(snapshot(room), "Java", "gemini:fixture")).isEmpty();
         assertThat(service.state(a).count()).isEqualTo(1);
     }
@@ -166,7 +173,7 @@ class ProjectMemoryIntegrationTest {
         String response = "확인했습니다.";
         service.autoExtract(snapshot(room), user, response);
         verifyNoInteractions(model);
-        service.updateSettings(a, new ProjectMemoryService.SettingsRequest(true, true, false));
+        changeSettings(a, true, true, false);
         when(models.getTextModel()).thenReturn("gemini:fixture");
         service.autoExtract(snapshot(room), user, response);
         verifyNoInteractions(model);
@@ -215,6 +222,7 @@ class ProjectMemoryIntegrationTest {
         assertThat(history.createConversationContext(room, false)).extracting(ChatModelMessage::getContent)
                 .noneMatch(m -> m.contains("프로젝트 A 비밀 답변"));
         projects.move(room, b);
+        denied(HttpStatus.CONFLICT, () -> history.createConversationContext(room, true));
         assertThat(references.resolve(room, reply.getId()).getFirst().available()).isFalse();
         assertThat(references.resolve(room, reply.getId()).getFirst().content()).isNull();
         assertThat(history.createConversationContext(room, false)).extracting(ChatModelMessage::getContent)

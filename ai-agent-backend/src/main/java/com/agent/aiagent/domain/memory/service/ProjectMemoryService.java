@@ -36,7 +36,7 @@ public class ProjectMemoryService {
     private static final int MAX_SELECTED = 5;
     private static final int MAX_PROMPT_CHARS = 3500;
     private static final Pattern SENSITIVE = Pattern.compile(
-            "(?i)(api[ _-]*key|password|passwd|bearer\\s|access[ _-]*token|refresh[ _-]*token|secret[ _-]*key|비밀번호|인증키|액세스 토큰|주민등록번호|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|(?<!\\d)01[016789][- ]?\\d{3,4}[- ]?\\d{4}(?!\\d)|(?<!\\d)\\d{6}-[1-4]\\d{6}(?!\\d)|sk-[a-z0-9]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[a-zA-Z0-9_-]{10,}\\.)");
+            "(?i)(api[ _-]*key|password|passwd|bearer\\s|access[ _-]*token|refresh[ _-]*token|secret[ _-]*key|비밀번호|비번|인증키|액세스 토큰|주민등록번호|gh[pousr]_[a-z0-9]{12,}|github_pat_[a-z0-9_]{12,}|xox[baprs]-[a-z0-9-]{10,}|AIza[a-z0-9_-]{20,}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|(?<!\\d)01[016789][- ]?\\d{3,4}[- ]?\\d{4}(?!\\d)|(?<!\\d)\\d{6}-[1-4]\\d{6}(?!\\d)|sk-[a-z0-9]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[a-zA-Z0-9_-]{10,}\\.)");
     private final ChatProjectRepository projects;
     private final ChatRoomRepository rooms;
     private final ProjectMemoryRepository memories;
@@ -49,7 +49,7 @@ public class ProjectMemoryService {
     private final TransactionTemplate tx;
 
     public record Settings(boolean enabled, boolean automatic, boolean consent, boolean globalEnabled, long revision) {}
-    public record SettingsRequest(Boolean enabled, Boolean automatic, Boolean consent) {}
+    public record SettingsRequest(Boolean enabled, Boolean automatic, Boolean consent, Long expectedRevision) {}
     public record Draft(String category, String topic, String content, Boolean pinned, LocalDateTime expectedUpdatedAt) {}
     public record Item(String id, String projectId, String category, String topic, String content, boolean pinned,
                        String sourceType, String sourceRoomId, String sourceRoomTitle, String sourceRoomStatus,
@@ -72,10 +72,12 @@ public class ProjectMemoryService {
     }
 
     public Settings updateSettings(String id, SettingsRequest request) {
-        if (request == null || request.enabled() == null || request.automatic() == null || request.consent() == null)
+        if (request == null || request.enabled() == null || request.automatic() == null || request.consent() == null || request.expectedRevision() == null)
             throw bad("기억 설정값을 확인해 주세요.");
         return tx.execute(status -> {
             ChatProject p = lock(id);
+            if (p.memoryRevision() != request.expectedRevision())
+                throw conflict("기억 설정이 변경되었습니다. 목록을 갱신하고 다시 선택해 주세요.");
             p.updateMemorySettings(request.enabled(), request.automatic(), request.consent());
             return settings(p);
         });
@@ -289,7 +291,8 @@ public class ProjectMemoryService {
         if (value.matches("(?s).*spring\\s*boot\\s*\\d+.*") || value.contains("spring boot 버전")) return "spring-boot-version";
         if (value.matches("(?s).*\\breact\\s*\\d+.*") || value.contains("react 버전")) return "react-version";
         if (value.contains("들여쓰기") || value.contains("indent")) return "indentation";
-        if (value.matches("(?s).*(데이터베이스|\\bdb\\b|mariadb|mysql|postgresql).*")) return "database";
+        if (normalize(topic).matches("(db|database|데이터베이스|mariadb|mysql|postgresql)( 종류| 엔진| 선택)?")
+                || value.matches("(?s).*(?:\\bdb\\b|데이터베이스)(?:는|가|:| 종류)?\\s*(?:mariadb|mysql|postgresql).*")) return "database-engine";
         return normalize(topic);
     }
 

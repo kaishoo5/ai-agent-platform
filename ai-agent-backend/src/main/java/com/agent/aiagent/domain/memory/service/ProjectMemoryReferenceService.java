@@ -27,7 +27,9 @@ public class ProjectMemoryReferenceService {
         var message = messages.findByIdAndRoomId(messageId, roomId).filter(m -> "assistant".equalsIgnoreCase(m.getRole()))
                 .orElseThrow(ProjectMemoryReferenceService::missing);
         if (message.getSourceResult() == null) return List.of();
-        var json = mapper.readTree(message.getSourceResult());
+        tools.jackson.databind.JsonNode json;
+        try { json = mapper.readTree(message.getSourceResult()); }
+        catch (RuntimeException ex) { throw missing(); }
         if (!json.isArray()) return List.of();
         record Key(String id, String projectId) {}
         List<Key> keys = new ArrayList<>();

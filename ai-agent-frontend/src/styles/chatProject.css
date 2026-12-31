@@ -204,3 +204,9 @@
     .project-memory-dialog {padding: 12px;}
     .project-memory-settings {flex-direction: column; align-items: flex-start;}
 }
+
+.project-memory-dialog > header {position: sticky; top: -20px; z-index: 2; background: var(--theme-surface); padding: 8px 0; border-bottom: 1px solid var(--theme-border);}
+.project-memory-dialog .project-error {overflow-wrap: anywhere;}
+@media (max-width: 600px) {
+    .project-memory-dialog > header {top: -12px;}
+}
