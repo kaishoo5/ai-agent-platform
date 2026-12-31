@@ -17,7 +17,7 @@ public final class ProjectRagHistory {
         try {
             var json = MAPPER.readTree(sources);
             if (json.isArray()) {
-                for (var entry : json) if ("PROJECT".equals(entry.path("sourceScope").asText())) return true;
+                for (var entry : json) if (java.util.Set.of("PROJECT", "PROJECT_MEMORY").contains(entry.path("sourceScope").asText())) return true;
             }
             return false;
         } catch (RuntimeException invalid) {

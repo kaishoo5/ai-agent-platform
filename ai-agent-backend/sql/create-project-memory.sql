@@ -1,0 +1,23 @@
+-- Requires the existing chat_project table from project management (PR #26).
+-- Its ID collation in the supplied create-chat-project.sql is utf8mb4_unicode_ci.
+CREATE TABLE IF NOT EXISTS project_memory (
+    ID VARCHAR(36) NOT NULL,
+    PROJECT_ID VARCHAR(36) NOT NULL,
+    SOURCE_ROOM_ID VARCHAR(36) NULL,
+    CATEGORY VARCHAR(50) NOT NULL,
+    TOPIC VARCHAR(120) NOT NULL,
+    TOPIC_HASH VARCHAR(64) NOT NULL,
+    CONTENT VARCHAR(1000) NOT NULL,
+    CONTENT_HASH VARCHAR(64) NOT NULL,
+    EMBEDDING LONGTEXT NULL,
+    EMBEDDING_MODEL VARCHAR(500) NULL,
+    PINNED BOOLEAN NOT NULL,
+    SOURCE_TYPE VARCHAR(16) NOT NULL,
+    CREATED_AT DATETIME(6) NOT NULL,
+    UPDATED_AT DATETIME(6) NOT NULL,
+    PRIMARY KEY (ID),
+    UNIQUE KEY uk_project_memory_content (PROJECT_ID, CONTENT_HASH),
+    UNIQUE KEY uk_project_memory_topic (PROJECT_ID, TOPIC_HASH),
+    KEY idx_project_memory_pinned (PROJECT_ID, PINNED, UPDATED_AT),
+    CONSTRAINT fk_project_memory_project FOREIGN KEY (PROJECT_ID) REFERENCES chat_project (ID) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

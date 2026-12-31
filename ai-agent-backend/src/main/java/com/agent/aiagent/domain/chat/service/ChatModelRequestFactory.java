@@ -131,6 +131,7 @@ public class ChatModelRequestFactory {
         List<ChatModelTool> tools =
                 toolRegistry.getSpecifications()
                         .stream()
+                        .filter(specification -> !"project_memory_save".equals(specification.name()))
                         .filter(specification ->
                                 !presetNonExecutionRequest && !missingVideoSource
                         )

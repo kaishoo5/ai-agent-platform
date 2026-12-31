@@ -27,11 +27,11 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, String> {
     List<ChatRoom> lockProjectRooms(@Param("id") String id);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update ChatRoom r set r.projectId = null, r.projectRagConsentId = null where r.projectId = :id")
+    @Query("update ChatRoom r set r.projectId = null, r.projectRagConsentId = null, r.projectMembershipRevision = coalesce(r.projectMembershipRevision, 0) + 1, r.summary = null, r.summaryUpdatedAt = null where r.projectId = :id")
     int clearProject(@Param("id") String id);
 
     @Modifying
-    @Query("update ChatRoom r set r.projectId = :project, r.projectRagConsentId = null where r.id = :room")
+    @Query("update ChatRoom r set r.projectId = :project, r.projectRagConsentId = null, r.projectMembershipRevision = coalesce(r.projectMembershipRevision, 0) + 1, r.summary = null, r.summaryUpdatedAt = null where r.id = :room")
     int moveProject(@Param("room") String room, @Param("project") String project);
 
     long countByPersonaId(String personaId);

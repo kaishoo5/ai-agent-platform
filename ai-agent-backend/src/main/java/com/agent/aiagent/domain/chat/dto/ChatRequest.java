@@ -38,6 +38,25 @@ public class ChatRequest {
     @com.fasterxml.jackson.annotation.JsonIgnore
     private List<com.agent.aiagent.domain.rag.model.ChatSource> projectRagSources = List.of();
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot projectMemorySnapshot;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private List<com.agent.aiagent.domain.memory.service.ProjectMemoryService.Selection> selectedProjectMemories = List.of();
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private List<com.agent.aiagent.domain.rag.model.ChatSource> usedProjectMemories = List.of();
+
+    public void setProjectMemorySnapshot(com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot snapshot) {
+        projectMemorySnapshot = snapshot;
+    }
+    public void selectProjectMemories(List<com.agent.aiagent.domain.memory.service.ProjectMemoryService.Selection> selected) {
+        selectedProjectMemories = selected == null ? List.of() : List.copyOf(selected);
+    }
+    public boolean hasProjectMemorySelection() { return !selectedProjectMemories.isEmpty(); }
+    public void markProjectMemoriesUsed(List<com.agent.aiagent.domain.rag.model.ChatSource> sources) {
+        usedProjectMemories = List.copyOf(sources);
+    }
+    public boolean usedProjectMemory() { return !usedProjectMemories.isEmpty(); }
+
     public void setProjectRagSnapshot(String id, boolean enabled, boolean consent) {
         ragProjectId = id;
         projectRagEnabled = enabled;

@@ -40,6 +40,7 @@ public class AgentMemoryService {
     private final ChatModelProvider chatModelProvider;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final com.agent.aiagent.settings.service.ModelSettingsService modelSettingsService;
 
     public List<AgentMemory> findRelevantMemories(
             String question,
@@ -60,10 +61,11 @@ public class AgentMemoryService {
             return List.of();
         }
 
-        List<Double> questionEmbedding =
-                createEmbedding(
-                        question
-                );
+        String embeddingModel = modelSettingsService.getEmbeddingModel();
+        List<Double> questionEmbedding = createEmbedding(question);
+        if (java.util.Objects.equals(embeddingModel, modelSettingsService.getEmbeddingModel())) {
+            MemoryQueryCache.remember(question, embeddingModel, questionEmbedding);
+        }
 
         List<ScoredMemory> scoredMemories =
                 memories.stream()
@@ -581,7 +583,7 @@ public class AgentMemoryService {
         return embeddings.getFirst();
     }
 
-    private double cosineSimilarity(
+    static double cosineSimilarity(
             List<Double> vectorA,
             List<Double> vectorB
     ) {

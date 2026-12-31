@@ -35,6 +35,11 @@ public class ChatRoom {
     @Column(name = "PROJECT_ID", length = 36)
     private String projectId;
 
+    @Column(name = "PROJECT_MEMBERSHIP_REVISION")
+    private Long projectMembershipRevision;
+
+    public long membershipRevision() { return projectMembershipRevision == null ? 0 : projectMembershipRevision; }
+
     @Column(name = "PROJECT_RAG_ENABLED")
     private Boolean projectRagEnabled;
 

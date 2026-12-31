@@ -25,6 +25,12 @@ public interface ChatProjectRepository extends JpaRepository<ChatProject, String
     @Query("select f.projectId, count(f) from ProjectSharedFile f group by f.projectId")
     java.util.List<Object[]> sharedFileCounts();
 
+    @Query("select count(m) from ProjectMemory m where m.projectId = :id")
+    long countMemories(@Param("id") String id);
+
+    @Query("select m.projectId, count(m) from ProjectMemory m group by m.projectId")
+    java.util.List<Object[]> memoryCounts();
+
     boolean existsByNameKey(String nameKey);
     boolean existsByNameKeyAndIdNot(String nameKey, String id);
 

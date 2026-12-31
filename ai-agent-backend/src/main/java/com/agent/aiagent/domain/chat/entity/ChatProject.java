@@ -82,6 +82,29 @@ public class ChatProject {
         this.updatedAt = LocalDateTime.now();
     }
 
+    @Column(name = "MEMORY_ENABLED")
+    private Boolean memoryEnabled;
+    @Column(name = "MEMORY_AUTO_EXTRACT")
+    private Boolean memoryAutoExtract;
+    @Column(name = "MEMORY_EXTERNAL_CONSENT")
+    private Boolean memoryExternalConsent;
+    @Column(name = "MEMORY_REVISION")
+    private Long memoryRevision;
+
+    public boolean memoryEnabled() { return !Boolean.FALSE.equals(memoryEnabled); }
+    public boolean memoryAutomatic() { return Boolean.TRUE.equals(memoryAutoExtract); }
+    public boolean memoryConsent() { return Boolean.TRUE.equals(memoryExternalConsent); }
+    public long memoryRevision() { return memoryRevision == null ? 0 : memoryRevision; }
+
+    public void updateMemorySettings(boolean enabled, boolean automatic, boolean consent) {
+        memoryEnabled = enabled;
+        memoryAutoExtract = automatic;
+        memoryExternalConsent = consent;
+        incrementMemoryRevision();
+    }
+
+    public void incrementMemoryRevision() { memoryRevision = memoryRevision() + 1; }
+
     @Column(name = "CREATED_AT", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

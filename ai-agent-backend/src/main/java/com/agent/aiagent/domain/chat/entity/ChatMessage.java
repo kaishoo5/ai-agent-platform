@@ -34,6 +34,9 @@ public class ChatMessage {
     @Column(name = "SOURCE_RESULT", columnDefinition = "LONGTEXT")
     private String sourceResult;
 
+    @Column(name = "PROJECT_CONTEXT_ID", length = 36)
+    private String projectContextId;
+
     @Column(name = "CREATED_AT", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -75,6 +78,7 @@ public class ChatMessage {
     ) {
         this.id = UUID.randomUUID().toString();
         this.room = room;
+        this.projectContextId = room == null ? null : room.getProjectId();
         this.role = role;
         this.content = content;
         this.videoResult = videoResult;

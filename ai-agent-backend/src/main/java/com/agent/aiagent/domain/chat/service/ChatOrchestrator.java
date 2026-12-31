@@ -32,6 +32,7 @@ public class ChatOrchestrator {
     private final ObjectMapper objectMapper;
     private final Executor chatExecutor;
     private final ChatPersonaService chatPersonaService;
+    private final com.agent.aiagent.domain.memory.service.ProjectMemoryService projectMemory;
 
     public ChatOrchestrator(
             ConversationSummaryService conversationSummaryService,
@@ -42,6 +43,22 @@ public class ChatOrchestrator {
             ObjectMapper objectMapper,
             @Qualifier("chatExecutor") Executor chatExecutor,
             ChatPersonaService chatPersonaService
+    ) {
+        this(conversationSummaryService, chatPersistenceService, chatModelRequestFactory, toolCallingExecutor,
+                chatStreamingExecutor, objectMapper, chatExecutor, chatPersonaService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ChatOrchestrator(
+            ConversationSummaryService conversationSummaryService,
+            ChatPersistenceService chatPersistenceService,
+            ChatModelRequestFactory chatModelRequestFactory,
+            ToolCallingExecutor toolCallingExecutor,
+            ChatStreamingExecutor chatStreamingExecutor,
+            ObjectMapper objectMapper,
+            @Qualifier("chatExecutor") Executor chatExecutor,
+            ChatPersonaService chatPersonaService,
+            com.agent.aiagent.domain.memory.service.ProjectMemoryService projectMemory
     ) {
         this.conversationSummaryService =
                 conversationSummaryService;
@@ -64,6 +81,7 @@ public class ChatOrchestrator {
         this.chatExecutor =
                 chatExecutor;
         this.chatPersonaService = chatPersonaService;
+        this.projectMemory = projectMemory;
     }
 
     public SseEmitter stream(
@@ -71,6 +89,7 @@ public class ChatOrchestrator {
     ) {
         ChatPersonaService.Lease lease = chatPersonaService.begin(request.getRoomId());
         request.setProjectRagSnapshot(lease.projectId(), lease.projectRagEnabled(), lease.projectRagConsent());
+        request.setProjectMemorySnapshot(lease.projectMemory());
         SseEmitter emitter;
         try {
             emitter = chatStreamingExecutor.createEmitter();
@@ -136,6 +155,12 @@ public class ChatOrchestrator {
                 );
             }
 
+            if (request.isRegenerate()) chatPersistenceService.validateRegenerationProject(roomId);
+            if (request.getProjectMemorySnapshot() != null && com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.explicitSave(userContent)) {
+                toolCallingExecutor.executeProjectMemorySave(emitter, request, userContent);
+                return;
+            }
+            com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
             conversationSummaryService.refreshSummaryIfNeeded(
                     roomId,
                     request.isRegenerate()
@@ -146,6 +171,14 @@ public class ChatOrchestrator {
                             request,
                             progressReporter
                     );
+
+            if (projectMemory != null && request.getProjectMemorySnapshot() != null
+                    && (executionContext.videoRequestPolicy() == null ||
+                        (executionContext.videoRequestPolicy().preferredTool() == null && !executionContext.videoRequestPolicy().needsSource()))) {
+                request.selectProjectMemories(projectMemory.select(request.getProjectMemorySnapshot(), userContent,
+                        lease.modelId(executionContext.modelRequest().modelType())));
+            }
+            com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
 
             progressReporter.completed(
                     "request_prepare",
@@ -199,6 +232,8 @@ public class ChatOrchestrator {
                         completeException
                 );
             }
+        } finally {
+            com.agent.aiagent.domain.memory.service.MemoryQueryCache.clear();
         }
     }
 

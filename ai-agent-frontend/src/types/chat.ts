@@ -33,7 +33,8 @@ export interface ChatSource {
     url?: string | null;
     title?: string | null;
     snippet?: string | null;
-    sourceScope?: "ROOM" | "PROJECT" | null;
+    sourceScope?: "ROOM" | "PROJECT" | "PROJECT_MEMORY" | null;
+    memoryId?: string | null;
     projectId?: string | null;
 }
 

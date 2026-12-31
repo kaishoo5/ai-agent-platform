@@ -24,7 +24,7 @@ public class ChatProjectService {
     public record Request(String name, String description, String icon, String color, Boolean favorite) {}
     public record Response(String id, String name, String description, String icon, String color, boolean favorite,
                            long roomCount, LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime lastActivityAt,
-                           String defaultPersonaId, ChatRoomModelSelection modelSelection, long sharedFileCount) {}
+                           String defaultPersonaId, ChatRoomModelSelection modelSelection, long sharedFileCount, long memoryCount) {}
     private record Activity(long count, LocalDateTime last) {}
 
     private final ChatProjectRepository projects;
@@ -50,7 +50,9 @@ public class ChatProjectService {
             Map<String, Activity> stats = stats();
             Map<String, Long> counts = new HashMap<>();
             projects.sharedFileCounts().forEach(row -> counts.put((String) row[0], (Long) row[1]));
-            return projects.findAll().stream().map(p -> response(p, stats.get(p.getId()), counts.getOrDefault(p.getId(), 0L)))
+            Map<String, Long> memoryCounts = new HashMap<>();
+            projects.memoryCounts().forEach(row -> memoryCounts.put((String) row[0], (Long) row[1]));
+            return projects.findAll().stream().map(p -> response(p, stats.get(p.getId()), counts.getOrDefault(p.getId(), 0L), memoryCounts.getOrDefault(p.getId(), 0L)))
                     .sorted(Comparator.comparing(Response::favorite).reversed()
                             .thenComparing(Response::lastActivityAt, Comparator.reverseOrder())
                             .thenComparing(Response::id)).toList();
@@ -114,6 +116,9 @@ public class ChatProjectService {
             long count = projects.countSharedFiles(id);
             if (count > 0) throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "프로젝트에 공용 파일 " + count + "개가 등록되어 있습니다. 공용 파일을 먼저 삭제해 주세요.");
+            long memoryCount = projects.countMemories(id);
+            if (memoryCount > 0) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "프로젝트 기억 " + memoryCount + "개가 등록되어 있습니다. 기억을 먼저 삭제해 주세요.");
             List<ChatRoom> linked = rooms.lockProjectRooms(id);
             personas.requireInactiveRooms(linked.stream().map(ChatRoom::getId).toList());
             rooms.clearProject(id);
@@ -136,13 +141,13 @@ public class ChatProjectService {
     }
 
     private Response response(ChatProject p, Activity a) {
-        return response(p, a, projects.countSharedFiles(p.getId()));
+        return response(p, a, projects.countSharedFiles(p.getId()), projects.countMemories(p.getId()));
     }
 
-    private Response response(ChatProject p, Activity a, long sharedFileCount) {
+    private Response response(ChatProject p, Activity a, long sharedFileCount, long memoryCount) {
         LocalDateTime last = a != null && a.last().isAfter(p.getUpdatedAt()) ? a.last() : p.getUpdatedAt();
         return new Response(p.getId(), p.getName(), p.getDescription(), p.getIcon(), p.getColor(),
-                p.isFavorite(), a == null ? 0 : a.count(), p.getCreatedAt(), p.getUpdatedAt(), last, p.getDefaultPersonaId(), p.modelSelection(), sharedFileCount);
+                p.isFavorite(), a == null ? 0 : a.count(), p.getCreatedAt(), p.getUpdatedAt(), last, p.getDefaultPersonaId(), p.modelSelection(), sharedFileCount, memoryCount);
     }
 
     private void validate(Request r) {

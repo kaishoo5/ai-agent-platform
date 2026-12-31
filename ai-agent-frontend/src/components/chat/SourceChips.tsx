@@ -1,5 +1,6 @@
 import {useState} from "react";
 import type {ChatSource} from "../../types/chat";
+import ProjectMemoryReferences from "./ProjectMemoryReferences";
 import SourcePreviewDialog from "./SourcePreviewDialog";
 import WebSourceCards from "./WebSourceCards";
 import {formatSourceTime} from "./sourcePreviewUtils";
@@ -36,7 +37,8 @@ export default function SourceChips({sources, roomId, messageId, sourcesPersiste
 
     // Keep original array indices for the document/vision preview API, even with mixed sources.
     const fileSources = sources.map((source, index) => ({source, index}))
-        .filter(({source}) => source && source.url == null);
+         .filter(({source}) => source && source.url == null && source.sourceScope !== "PROJECT_MEMORY");
+    const memoryCount = sources.filter(source => source?.sourceScope === "PROJECT_MEMORY").length;
     const currentSource = selected ? sources[selected.index] : undefined;
     const showPreview = selected && sourcesPersisted && currentSource && sourceKey(currentSource) === selected.key;
 
@@ -84,6 +86,8 @@ export default function SourceChips({sources, roomId, messageId, sourcesPersiste
                 )}
 
             </div>}
+            {memoryCount > 0 && <ProjectMemoryReferences key={roomId + ":" + messageId} roomId={roomId}
+                messageId={messageId} count={memoryCount} persisted={sourcesPersisted}/>}
             <WebSourceCards key={`${roomId}-${messageId}`} sources={sources} />
 
             {showPreview && (

@@ -111,6 +111,8 @@ public class ConversationSummaryService {
             );
         }
 
+        chatMessages.removeIf(message -> !permittedHistory(chatRoom, message));
+
         int recentStartIndex =
                 Math.max(
                         0,
@@ -194,6 +196,10 @@ public class ConversationSummaryService {
             );
         }
 
+        chatMessages.removeIf(message -> !permittedHistory(chatRoom, message)
+                || (message.getProjectContextId() != null && "user".equalsIgnoreCase(message.getRole())
+                && com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.explicitSave(message.getContent())));
+
         int summaryEndIndex =
                 chatMessages.size() - RECENT_MESSAGE_COUNT;
 
@@ -233,6 +239,11 @@ public class ConversationSummaryService {
                 chatRoom.getSummary(),
                 messagesToSummarize
         );
+    }
+
+    private boolean permittedHistory(ChatRoom room, ChatMessage message) {
+        return (message.getProjectContextId() == null || java.util.Objects.equals(room.getProjectId(), message.getProjectContextId()))
+                && !ProjectRagHistory.grounded(message);
     }
 
     private String generateSummary(

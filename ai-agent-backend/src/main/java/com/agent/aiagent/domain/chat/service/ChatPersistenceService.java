@@ -30,6 +30,16 @@ public class ChatPersistenceService {
     private final GeneratedFileService generatedFileService;
     private final ChatTitleSettingsService chatTitleSettingsService;
 
+    public void validateRegenerationProject(String roomId) {
+        ChatRoom room = findRoom(roomId);
+        chatMessageRepository.findAllByRoomIdOrderByCreatedAtAsc(roomId).stream()
+                .filter(message -> USER_ROLE.equalsIgnoreCase(message.getRole())).reduce((a, b) -> b)
+                .ifPresent(message -> {
+                    if (message.getProjectContextId() != null && !java.util.Objects.equals(message.getProjectContextId(), room.getProjectId()))
+                        throw new ResponseStatusException(HttpStatus.CONFLICT, "이전 프로젝트의 질문입니다. 새 질문으로 전송해 주세요.");
+                });
+    }
+
     public void saveUserMessage(
             String roomId,
             String content
@@ -253,8 +263,10 @@ public class ChatPersistenceService {
                         ? assistantContent.toString()
                         : "응답이 중단되었습니다.";
 
-        saveAssistantMessage(roomId, content, null, request.usedProjectRag()
-                ? ProjectRagHistory.serialize(request.getProjectRagSources()) : null);
+        java.util.List<com.agent.aiagent.domain.rag.model.ChatSource> references = new java.util.ArrayList<>();
+        if (request.usedProjectRag()) references.addAll(request.getProjectRagSources());
+        if (request.usedProjectMemory()) references.addAll(request.getUsedProjectMemories());
+        saveAssistantMessage(roomId, content, null, references.isEmpty() ? null : ProjectRagHistory.serialize(references));
 
         log.info(
                 "중단된 AI 응답을 저장했습니다. roomId={}, contentLength={}",
