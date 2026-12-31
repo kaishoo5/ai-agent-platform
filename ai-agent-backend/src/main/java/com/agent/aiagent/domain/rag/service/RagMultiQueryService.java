@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.rag.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.provider.chat.ChatModelMessage;
 import com.agent.aiagent.provider.chat.ChatModelProvider;
 import com.agent.aiagent.provider.chat.ChatModelRequest;
@@ -42,7 +44,7 @@ public class RagMultiQueryService {
                                     ChatModelType.TEXT,
                                     messages,
                                     List.of()
-                            )
+                            ).withUsageType(UsageType.MULTI_QUERY)
                     ).content();
 
             List<String> generatedQueries =

@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.domain.file.entity.ChatFileChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
 import com.agent.aiagent.domain.video.model.DramaEditPlan;
@@ -114,7 +116,7 @@ public class DramaAiStoryPlanner {
                                     new ChatModelMessage("user", prompt)
                             ),
                             List.of()
-                    )
+                    ).withUsageType(UsageType.VIDEO_ANALYSIS)
             );
 
             if (response == null || !StringUtils.hasText(response.content())) {

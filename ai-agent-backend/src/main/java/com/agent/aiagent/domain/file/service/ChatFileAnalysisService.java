@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.file.service;
 
+import com.agent.aiagent.domain.usage.UsageContext;
+
 import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
 import com.agent.aiagent.domain.gemini.service.GeminiFileService;
@@ -104,24 +106,27 @@ public class ChatFileAnalysisService {
                                     )
                             );
 
-            if (
-                    isExtractableDocument(
-                            chatFile.getExtension()
-                    )
-            ) {
-                analyzeDocument(
-                        chatFile
-                );
-            }
+            try (var ignored = UsageContext.root(chatFile.getRoomId()).open()) {
+                if (
+                        isExtractableDocument(
+                                chatFile.getExtension()
+                        )
+                ) {
+                    analyzeDocument(
+                            chatFile
+                    );
+                }
 
-            if (
-                    isVideo(
-                            chatFile.getExtension()
-                    )
-            ) {
-                analyzeVideo(
-                        chatFile
-                );
+                if (
+                        isVideo(
+                                chatFile.getExtension()
+                        )
+                ) {
+                    analyzeVideo(
+                            chatFile
+                    );
+                }
+
             }
 
             cancellationManager.checkCancelled(

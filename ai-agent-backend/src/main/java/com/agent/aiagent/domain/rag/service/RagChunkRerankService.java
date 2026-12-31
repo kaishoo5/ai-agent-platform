@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.rag.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.domain.rag.model.RetrievedChunk;
 import com.agent.aiagent.provider.chat.ChatModelMessage;
 import com.agent.aiagent.provider.chat.ChatModelProvider;
@@ -69,7 +71,7 @@ public class RagChunkRerankService {
                                     ChatModelType.TEXT,
                                     messages,
                                     List.of()
-                            )
+                            ).withUsageType(UsageType.RERANKING)
                     ).content();
 
             if ("NONE".equalsIgnoreCase(response == null ? "" : response.strip())) {

@@ -1,6 +1,8 @@
 package com.agent.aiagent.domain.chat.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
+import com.agent.aiagent.domain.usage.UsageContext;
+import com.agent.aiagent.domain.usage.UsageType;
 import com.agent.aiagent.domain.file.entity.ChatFile;
 import com.agent.aiagent.domain.file.repository.ChatFileRepository;
 import com.agent.aiagent.domain.memory.service.AgentMemoryService;
@@ -69,6 +71,7 @@ public class ChatStreamingExecutor {
         String roomId =
                 request.getRoomId();
 
+        UsageContext usageContext = UsageContext.current().forRoom(roomId);
         StringBuilder assistantContent =
                 new StringBuilder();
 
@@ -317,10 +320,9 @@ public class ChatStreamingExecutor {
                                                 );
                                     }
 
-                                    refreshAgentMemory(
-                                            request,
-                                            assistantContent.toString()
-                                    );
+                                    try (var ignored = usageContext.open()) {
+                                        refreshAgentMemory(request, assistantContent.toString());
+                                    }
                                 }
 
                                 if (!modelCompletedNormally.get() || terminated.get()) {
@@ -336,7 +338,9 @@ public class ChatStreamingExecutor {
 
                                 emitter.complete();
                                 if (titleEligible) {
-                                    chatAutoTitleService.afterReply(request, answer);
+                                    try (var ignored = usageContext.open()) {
+                                        chatAutoTitleService.afterReply(request, answer);
+                                    }
                                 }
                             } catch (
                                     AsyncRequestNotUsableException
@@ -873,13 +877,10 @@ public class ChatStreamingExecutor {
                         )
                         .orElse(null);
 
-        Thread.startVirtualThread(() ->
-                agentMemoryService.refreshFromConversation(
-                        roomId,
-                        userContent,
-                        assistantContent
-                )
-        );
+        UsageContext context = UsageContext.current().forRoom(roomId).withType(UsageType.MEMORY);
+        Thread.startVirtualThread(context.wrap(() ->
+                agentMemoryService.refreshFromConversation(roomId, userContent, assistantContent)
+        ));
     }
     private boolean hasZipAttachment(
             ChatRequest request

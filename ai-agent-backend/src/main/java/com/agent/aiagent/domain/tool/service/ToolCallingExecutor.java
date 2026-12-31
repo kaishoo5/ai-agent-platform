@@ -1,6 +1,7 @@
 package com.agent.aiagent.domain.tool.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
+import com.agent.aiagent.domain.usage.UsageType;
 import com.agent.aiagent.domain.chat.service.AgentProgressReporter;
 import com.agent.aiagent.domain.chat.service.VideoRequestPolicy;
 import com.agent.aiagent.domain.chat.service.ChatStreamingExecutor;
@@ -234,7 +235,7 @@ public class ToolCallingExecutor {
 
             ChatModelResponse response =
                     chatModelProvider.chatOnce(
-                            currentRequest
+                            firstRound ? currentRequest : currentRequest.withUsageType(UsageType.TOOL_CALLING)
                     );
 
             /*

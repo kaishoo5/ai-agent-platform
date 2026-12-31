@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.rag.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.provider.chat.ChatModelMessage;
 import com.agent.aiagent.provider.chat.ChatModelProvider;
 import com.agent.aiagent.provider.chat.ChatModelRequest;
@@ -46,7 +48,7 @@ public class RagQueryRewriteService {
                                     ChatModelType.TEXT,
                                     rewriteMessages,
                                     List.of()
-                            )
+                            ).withUsageType(UsageType.QUERY_REWRITE)
                     ).content();
 
             if (!StringUtils.hasText(rewrittenQuestion)) {

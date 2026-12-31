@@ -4,6 +4,7 @@ import MainLayout from "../layouts/MainLayout";
 import ChatPage from "../pages/Chat/ChatPage";
 import LoginPage from "../pages/Login/LoginPage";
 import SettingsPage from "../pages/Settings/SettingsPage";
+import AiUsagePage from "../pages/Settings/AiUsagePage";
 import ChatPersonasPage from "../pages/Settings/ChatPersonasPage";
 import PromptTemplatesPage from "../pages/Settings/PromptTemplatesPage";
 import RagSearchInspectorPage from "../pages/Settings/RagSearchInspectorPage";
@@ -21,6 +22,10 @@ const router = createBrowserRouter([
             {
                 path: "settings",
                 element: <SettingsPage />,
+            },
+            {
+                path: "settings/ai-usage",
+                element: <AiUsagePage />,
             },
             {
                 path: "settings/chat-personas",

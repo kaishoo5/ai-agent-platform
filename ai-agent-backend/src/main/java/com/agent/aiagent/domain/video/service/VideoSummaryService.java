@@ -1,5 +1,8 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+import com.agent.aiagent.domain.usage.UsageContext;
+
 import com.agent.aiagent.domain.video.model.VideoTranscript;
 import com.agent.aiagent.domain.video.model.VideoTranscriptSegment;
 import com.agent.aiagent.provider.chat.ChatModelMessage;
@@ -129,7 +132,7 @@ public class VideoSummaryService {
 
                 CompletableFuture<IndexedSummary> future =
                         CompletableFuture.supplyAsync(
-                                () -> {
+                                UsageContext.current().wrapSupplier(() -> {
                                     String summary =
                                             summarizeBatch(
                                                     batch,
@@ -142,7 +145,7 @@ public class VideoSummaryService {
                                             currentBatchIndex,
                                             summary
                                     );
-                                },
+                                }),
                                 executorService
                         );
 
@@ -301,7 +304,7 @@ public class VideoSummaryService {
                                             )
                                     ),
                                     List.of()
-                            )
+                            ).withUsageType(UsageType.VIDEO_ANALYSIS)
                     ).content();
 
             log.info(
@@ -396,7 +399,7 @@ public class VideoSummaryService {
                                             )
                                     ),
                                     List.of()
-                            )
+                            ).withUsageType(UsageType.VIDEO_ANALYSIS)
                     ).content();
 
             log.info(

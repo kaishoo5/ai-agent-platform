@@ -4,7 +4,7 @@ import com.agent.aiagent.infra.provider.ollama.dto.*;
 import com.agent.aiagent.settings.service.ModelSettingsService;
 import com.agent.aiagent.provider.chat.ChatModelFailure;
 import com.agent.aiagent.provider.chat.ModelProviderType;
-import lombok.RequiredArgsConstructor;
+import com.agent.aiagent.domain.usage.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -16,7 +16,6 @@ import java.util.List;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class OllamaClient {
 
     private static final String TOOL_CALL_PARSE_ERROR =
@@ -27,6 +26,13 @@ public class OllamaClient {
 
     private final WebClient ollamaWebClient;
     private final ModelSettingsService modelSettingsService;
+    private final UsageRecorder usageRecorder;
+
+    public OllamaClient(WebClient ollamaWebClient, ModelSettingsService modelSettingsService, UsageRecorder usageRecorder) {
+        this.ollamaWebClient = ollamaWebClient;
+        this.modelSettingsService = modelSettingsService;
+        this.usageRecorder = usageRecorder;
+    }
 
     public Flux<OllamaChatResponse> chat(
             String model,
@@ -51,14 +57,18 @@ public class OllamaClient {
                         tools
                 );
 
-        return ollamaWebClient.post()
+        UsageContext captured = UsageContext.current();
+        return Flux.deferContextual(ctx -> {
+            UsageRecorder.Call usage = usageRecorder.begin("OLLAMA", model,
+                    ctx.getOrDefault(UsageContext.REACTOR_KEY, captured), false, true);
+            return ollamaWebClient.post()
                 .uri("/api/chat")
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_NDJSON)
                 .bodyValue(request)
                 .retrieve()
                 .onStatus(
-                        status -> status.isError(),
+                        http -> http.isError(),
                         response ->
                                 response.bodyToMono(String.class)
                                         .defaultIfEmpty("")
@@ -72,9 +82,10 @@ public class OllamaClient {
                                             return reactor.core.publisher.Mono.error(ChatModelFailure.http(ModelProviderType.OLLAMA, response.statusCode().value()));
                                         })
                 )
-                .bodyToFlux(
-                        OllamaChatResponse.class
-                );
+                .bodyToFlux(OllamaChatResponse.class)
+                .doOnNext(value -> observeChat(usage, value))
+                .doFinally(usage::finish);
+        });
     }
 
     public List<List<Double>> embed(
@@ -93,7 +104,11 @@ public class OllamaClient {
                         inputs
                 );
 
-        OllamaEmbeddingResponse response =
+        UsageRecorder.Call usage = usageRecorder.begin("OLLAMA", request.getModel(),
+                UsageContext.current().withType(UsageType.EMBEDDING), false, false);
+        String status = "FAILED";
+        try {
+            OllamaEmbeddingResponse response =
                 ollamaWebClient.post()
                         .uri("/api/embed")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -101,7 +116,7 @@ public class OllamaClient {
                         .bodyValue(request)
                         .retrieve()
                         .onStatus(
-                                status -> status.isError(),
+                                http -> http.isError(),
                                 clientResponse -> {
                                     // Embedding errors can echo the input; never write the response body to logs.
                                     log.error("Ollama embedding 호출 실패. status={}", clientResponse.statusCode());
@@ -113,6 +128,7 @@ public class OllamaClient {
                         )
                         .block();
 
+        if (response != null) usage.ollama(response.usageMetrics(), true);
         if (
                 response == null
                         || response.getEmbeddings() == null
@@ -123,7 +139,11 @@ public class OllamaClient {
             );
         }
 
-        return response.getEmbeddings();
+            status = "SUCCESS";
+            return response.getEmbeddings();
+        } finally {
+            usage.finish(status);
+        }
     }
 
     public OllamaChatResponse chatOnce(
@@ -241,14 +261,17 @@ public class OllamaClient {
     }
 
     private OllamaChatResponse executeChatOnce(String model, OllamaChatRequest request, java.time.Duration timeout) {
-        var response = ollamaWebClient.post()
+        UsageRecorder.Call usage = usageRecorder.begin("OLLAMA", model, UsageContext.current(), false, false);
+        String status = "FAILED";
+        try {
+            var response = ollamaWebClient.post()
                 .uri("/api/chat")
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_JSON)
                 .bodyValue(request)
                 .retrieve()
                 .onStatus(
-                        status -> status.isError(),
+                        http -> http.isError(),
                         clientResponse ->
                                 clientResponse.bodyToMono(String.class)
                                         .defaultIfEmpty("")
@@ -268,7 +291,21 @@ public class OllamaClient {
                                         })
                 )
                 .bodyToMono(OllamaChatResponse.class);
-        return timeout == null ? response.block() : response.block(timeout);
+            OllamaChatResponse result = timeout == null ? response.block() : response.block(timeout);
+            if (result != null) {
+                observeChat(usage, result);
+                if (result.getMessage() != null) status = "SUCCESS";
+            }
+            return result;
+        } finally {
+            usage.finish(status);
+        }
+    }
+
+    private void observeChat(UsageRecorder.Call usage, OllamaChatResponse response) {
+        usage.ollama(response.usageMetrics(), response.isDone());
+        if (response.getMessage() != null && response.getMessage().getToolCalls() != null
+                && !response.getMessage().getToolCalls().isEmpty()) usage.toolCall();
     }
 
     /**

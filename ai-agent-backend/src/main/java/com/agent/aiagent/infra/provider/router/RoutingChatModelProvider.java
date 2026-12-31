@@ -3,6 +3,7 @@ package com.agent.aiagent.infra.provider.router;
 import com.agent.aiagent.infra.provider.gemini.GeminiChatModelProvider;
 import com.agent.aiagent.infra.provider.ollama.OllamaChatModelProvider;
 import com.agent.aiagent.provider.chat.*;
+import com.agent.aiagent.domain.usage.UsageContext;
 import com.agent.aiagent.settings.service.ModelSettingsService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Primary;
@@ -32,7 +33,9 @@ public class RoutingChatModelProvider implements ChatModelProvider {
     public ChatModelResponse chatOnce(ChatModelRequest request) {
         ChatModelProvider provider = resolveProvider(request);
 
-        try {
+        UsageContext context = UsageContext.current();
+        if (request.usageType() != null) context = context.withType(request.usageType());
+        try (var ignored = context.open()) {
             return provider.chatOnce(request);
         } catch (RuntimeException error) {
             if (request.selectedModelId() == null) throw error;
@@ -42,13 +45,17 @@ public class RoutingChatModelProvider implements ChatModelProvider {
 
     @Override
     public Flux<ChatModelResponse> chat(ChatModelRequest request) {
+        UsageContext captured = UsageContext.current();
+        UsageContext context = request.usageType() == null ? captured : captured.withType(request.usageType());
         return Flux.defer(() -> {
             ChatModelProvider provider = resolveProvider(request);
-
-            return Flux.defer(() -> provider.chat(request))
-                    .onErrorMap(error -> request.selectedModelId() == null
-                            ? error : ChatModelFailure.forRequest(request.selectedModelId(), error));
-        });
+            return Flux.defer(() -> {
+                try (var ignored = context.open()) {
+                    return provider.chat(request);
+                }
+            }).onErrorMap(error -> request.selectedModelId() == null
+                    ? error : ChatModelFailure.forRequest(request.selectedModelId(), error));
+        }).contextWrite(ctx -> ctx.put(UsageContext.REACTOR_KEY, context));
     }
 
     private ChatModelProvider resolveProvider(ChatModelRequest request) {

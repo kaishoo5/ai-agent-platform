@@ -1,5 +1,7 @@
 package com.agent.aiagent.domain.video.service;
 
+import com.agent.aiagent.domain.usage.UsageType;
+
 import com.agent.aiagent.domain.file.entity.ChatFileChunk;
 import com.agent.aiagent.domain.file.repository.ChatFileChunkRepository;
 import com.agent.aiagent.domain.video.model.DramaEditPlan;
@@ -257,7 +259,7 @@ public class DramaNarrationScriptService {
                                 new ChatModelMessage("user", prompt)
                         ),
                         List.of()
-                )
+                ).withUsageType(UsageType.VIDEO_ANALYSIS)
         );
         if (response == null || response.content() == null || response.content().isBlank()) {
             throw new IllegalStateException("AI가 나레이션 대본을 생성하지 못했습니다.");

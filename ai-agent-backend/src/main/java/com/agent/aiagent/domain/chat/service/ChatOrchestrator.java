@@ -1,6 +1,7 @@
 package com.agent.aiagent.domain.chat.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRequest;
+import com.agent.aiagent.domain.usage.UsageContext;
 import com.agent.aiagent.domain.chat.model.ChatExecutionContext;
 import com.agent.aiagent.domain.tool.service.ToolCallingExecutor;
 import com.agent.aiagent.settings.service.ChatPersonaService;
@@ -88,7 +89,7 @@ public class ChatOrchestrator {
         emitter.onError(error -> cleanup.run());
 
         try {
-            chatExecutor.execute(() -> execute(emitter, request, lease));
+            chatExecutor.execute(UsageContext.root(request.getRoomId()).wrap(() -> execute(emitter, request, lease)));
         } catch (RuntimeException exception) {
             cleanup.run();
             throw exception;
