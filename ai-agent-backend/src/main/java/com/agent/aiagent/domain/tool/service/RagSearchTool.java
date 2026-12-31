@@ -9,6 +9,7 @@ import com.agent.aiagent.domain.rag.service.ProjectUnifiedRagService;
 import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
 import com.agent.aiagent.domain.tool.model.ToolParameter;
 import com.agent.aiagent.domain.tool.model.ToolResult;
+import static com.agent.aiagent.domain.tool.model.ToolResult.FailureReason.*;
 import com.agent.aiagent.domain.tool.model.ToolSpecification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -156,25 +157,32 @@ public class RagSearchTool implements AgentTool {
             );
         }
 
-        String scope = arguments == null || arguments.get("scope") == null ? "ALL" : arguments.get("scope").toString();
+        String requestedScope = arguments == null || arguments.get("scope") == null ? "ALL" : arguments.get("scope").toString();
+        String scope = com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(requestedScope,
+                context.projectScope() == null ? context.originalQuestion() : context.projectScope().question());
+        if ("PROJECT".equals(scope) && (context.projectScope() == null || context.projectScope().projectId() == null)) {
+            return ToolResult.failure(PROJECT_ACCESS_DENIED, "현재 채팅방은 프로젝트에 소속되어 있지 않습니다.");
+        }
         if (arguments != null && !Boolean.TRUE.equals(arguments.get("fullVideo"))
                 && arguments.get("startSeconds") == null && arguments.get("endSeconds") == null && query != null) {
             try {
                 ToolResult result = unified.search(context, query, scope, null, null);
                 if (result != null) return result;
+                if ("PROJECT".equals(scope)) return ToolResult.failure(PROJECT_ACCESS_DENIED, "현재 요청의 프로젝트 파일 검색이 허용되지 않습니다.");
             } catch (RuntimeException ex) {
-                return ToolResult.failure("프로젝트 통합 검색을 처리하지 못했습니다.");
+                if (context.projectScope() != null) context.projectScope().lookupClaim().set(false);
+                return ToolResult.failure(TOOL_EXECUTION_ERROR, "프로젝트 통합 검색을 처리하지 못했습니다.");
             }
         } else if (arguments != null && Boolean.TRUE.equals(arguments.get("fullVideo"))
                 && "PROJECT".equals(com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(scope,
-                context.projectScope() == null ? null : context.projectScope().question()))) {
+                context.projectScope() == null ? context.originalQuestion() : context.projectScope().question()))) {
             return ToolResult.failure("프로젝트 공용 영상은 저장된 구간 검색을 지원합니다. 방 첨부 영상 전용 전체 요약 도구는 사용할 수 없습니다.");
         }
 
         if ((context.fileIds() == null || context.fileIds().isEmpty())
                 && (context.projectScope() == null || arguments == null
                 || (arguments.get("startSeconds") == null && arguments.get("endSeconds") == null))) {
-            return ToolResult.failure(
+            return ToolResult.failure(NO_ANALYZED_FILES,
                     "현재 대화에 첨부된 파일이 없습니다."
             );
         }
@@ -203,12 +211,13 @@ public class RagSearchTool implements AgentTool {
                 long endMillis = (long) (endSeconds * 1000);
                 ToolResult unifiedResult = unified.search(context, query, scope, startMillis, endMillis);
                 if (unifiedResult != null) return unifiedResult;
-                if (context.fileIds().isEmpty()) return ToolResult.failure("현재 검색 범위에 영상이 없습니다.");
+                if ("PROJECT".equals(scope)) return ToolResult.failure(PROJECT_ACCESS_DENIED, "현재 요청의 프로젝트 파일 검색이 허용되지 않습니다.");
+                if (context.fileIds().isEmpty()) return ToolResult.failure(NO_ANALYZED_FILES, "현재 검색 범위에 영상이 없습니다.");
                 List<ChatFileChunk> chunks = chatFileChunkRepository.findVideoChunksInTimeRange(
                         context.roomId(), context.fileIds(), startMillis, endMillis
                 );
                 if (chunks.isEmpty()) {
-                    return ToolResult.failure("해당 영상 시간대에 저장된 자막 청크가 없습니다.");
+                    return ToolResult.failure(NO_SEARCH_RESULTS, "해당 영상 시간대에 저장된 자막 청크가 없습니다.");
                 }
                 boolean truncated = chunks.size() > MAX_TIME_RANGE_CHUNKS;
                 List<ChatFileChunk> selected = chunks.stream().limit(MAX_TIME_RANGE_CHUNKS).toList();
@@ -245,7 +254,7 @@ public class RagSearchTool implements AgentTool {
                     );
 
             if (retrievedChunks.isEmpty()) {
-                return ToolResult.failure(
+                return ToolResult.failure(NO_SEARCH_RESULTS,
                         "첨부파일에서 관련 내용을 찾지 못했습니다."
                 );
             }
@@ -313,13 +322,14 @@ public class RagSearchTool implements AgentTool {
                     metadata
             );
         } catch (Exception exception) {
+            if (context.projectScope() != null) context.projectScope().lookupClaim().set(false);
             log.error(
                     "Attachment Search Tool 실행 실패. roomId={}, type={}",
                     context.roomId(),
                     exception.getClass().getSimpleName()
             );
 
-            return ToolResult.failure(
+            return ToolResult.failure(TOOL_EXECUTION_ERROR,
                     "첨부파일 검색 중 오류가 발생했습니다."
             );
         }

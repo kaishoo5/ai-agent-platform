@@ -88,18 +88,24 @@ public class ToolCallingExecutor {
                     "기존 기억 저장 요청의 답변 재생성으로는 다시 저장하지 않습니다. 새 저장 요청을 보내 주세요.", List.of(), List.of());
         }
         String fact = com.agent.aiagent.domain.memory.service.ProjectMemoryIntent.fact(question);
-        if (fact == null || request.getProjectMemorySnapshot() == null)
+        if (fact == null || request.getProjectMemorySnapshot() == null) {
+            request.suppressAutoTitle();
             return chatStreamingExecutor.executeCompletedResponse(emitter, request, "명시적인 프로젝트 기억 저장 요청이 필요합니다.", List.of(), List.of());
+        }
         String lower = fact.toLowerCase(java.util.Locale.ROOT);
         String category = lower.contains("들여쓰기") || lower.contains("규칙") || lower.contains("indent") ? "RULE"
                 : lower.contains("완료") || lower.contains("진행") ? "PROGRESS"
                 : lower.matches("(?s).*(java|spring|react|mariadb|mysql|postgres|\\bdb\\b|기술 스택).*") ? "TECH_STACK" : "OTHER";
         String topic = fact.substring(0, Math.min(120, fact.length()));
-        request.suppressAutoTitle();
+        request.suppressMemoryExtraction();
+        request.markToolUsed();
         List<ToolResult> results = toolCallProcessor.execute(List.of(new ChatModelToolCall("project_memory_save",
                 Map.of("category", category, "topic", topic))),
                 new ToolExecutionContext(request.getRoomId(), List.of(), null, null, request.getProjectMemorySnapshot(), question));
-        String response = results == null || results.isEmpty() ? "프로젝트 기억을 저장하지 못했습니다." : results.getFirst().content();
+        boolean success = results != null && !results.isEmpty() && results.getFirst() != null && results.getFirst().success();
+        if (!success) request.suppressAutoTitle();
+        String response = results == null || results.isEmpty() || results.getFirst() == null
+                ? "프로젝트 기억을 저장하지 못했습니다." : results.getFirst().content();
         return chatStreamingExecutor.executeCompletedResponse(emitter, request, response, List.of(), List.of());
     }
 
@@ -208,6 +214,14 @@ public class ToolCallingExecutor {
 
         Set<String> executedToolCalls =
                 new HashSet<>();
+        AttachmentSearchFailures searchFailures = new AttachmentSearchFailures();
+        boolean successfulToolResult = false;
+        String originalQuestion = request.getMessages() == null ? "" : request.getMessages().stream()
+                .filter(m -> "user".equalsIgnoreCase(m.getRole())).reduce((first, second) -> second)
+                .map(m -> m.getContent()).orElse("");
+        ToolExecutionContext.ProjectScope projectScope = request.getRagProjectId() == null ? null
+                : new ToolExecutionContext.ProjectScope(request.getRagProjectId(), request.isProjectRagEnabled(),
+                        request.isProjectRagConsent(), chatModelRequest.selectedModelId(), originalQuestion);
 
         /*
          * 최종 답변 단계에서 앞쪽 Tool Result가 context truncation으로
@@ -288,6 +302,7 @@ public class ToolCallingExecutor {
             }
 
             if (!response.hasToolCalls()) {
+                if (!response.completedNormally()) request.suppressAutoTitle();
                 if (round == 1 && policy.needsSource()) {
                     request.suppressAutoTitle();
                     return chatStreamingExecutor.executeCompletedResponse(
@@ -414,14 +429,11 @@ public class ToolCallingExecutor {
                     log.warn(
                             "ZIP 프로젝트 실제 소스 grounding이 부족합니다. "
                                     + "최종 답변 생성을 보류하고 소스 탐색을 계속합니다. "
-                                    + "round={}, contentLength={}, content={}",
+                                    + "round={}, contentLength={}",
                             round,
                             content == null
                                     ? 0
-                                    : content.length(),
-                            summarizeContentForLog(
-                                    content
-                            )
+                                    : content.length()
                     );
 
                     currentRequest =
@@ -442,14 +454,11 @@ public class ToolCallingExecutor {
                     log.warn(
                             "Tool Calling 최종 응답이 비어 있거나 불완전합니다. "
                                     + "Tool을 비활성화하고 최종 답변을 재생성합니다. "
-                                    + "round={}, contentLength={}, content={}",
+                                    + "round={}, contentLength={}",
                             round,
                             content == null
                                     ? 0
-                                    : content.length(),
-                            summarizeContentForLog(
-                                    content
-                            )
+                                    : content.length()
                     );
 
                     ChatModelRequest finalRequest =
@@ -506,9 +515,6 @@ public class ToolCallingExecutor {
                     );
                 }
 
-                if (!response.completedNormally()) {
-                    request.suppressAutoTitle();
-                }
                 return chatStreamingExecutor
                         .executeCompletedResponse(
                                 emitter,
@@ -558,12 +564,27 @@ public class ToolCallingExecutor {
                             request.getRoomId(),
                             documentFileIds,
                             decision.selectedPresetId(),
-                            request.getRagProjectId() == null ? null : new ToolExecutionContext.ProjectScope(
-                                    request.getRagProjectId(), request.isProjectRagEnabled(), request.isProjectRagConsent(),
-                                    chatModelRequest.selectedModelId(), request.getMessages() == null ? "" : request.getMessages().stream()
-                                            .filter(m -> "user".equalsIgnoreCase(m.getRole())).reduce((first, second) -> second)
-                                            .map(m -> m.getContent()).orElse(""))
+                            projectScope, null,
+                            response.toolCalls().stream().anyMatch(call -> ATTACHMENT_SEARCH_TOOL_NAME.equals(call.name()))
+                                    ? originalQuestion : null
                     );
+
+            request.markToolUsed();
+            List<ToolResult> cachedFailures = response.toolCalls().stream()
+                    .map(call -> searchFailures.previous(call, toolExecutionContext)).toList();
+            if (!cachedFailures.isEmpty() && cachedFailures.stream().allMatch(Objects::nonNull)) {
+                request.suppressMemoryExtraction();
+                if (!response.completedNormally()) request.suppressAutoTitle();
+                if (successfulToolResult) {
+                    return executeFinalResponse(emitter, request, createFinalRequest(currentRequest, attachmentSourceGroundings),
+                            videoResults, safeSources);
+                }
+                String reason = cachedFailures.stream().map(ToolResult::content).filter(Objects::nonNull)
+                        .distinct().collect(Collectors.joining("\n"));
+                // The original search already failed; another model round cannot resolve identical conditions.
+                return chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                        reason.isBlank() ? "검색을 완료하지 못했습니다." : reason, videoResults, safeSources);
+            }
 
             /*
              * 동일한 Tool + 동일한 arguments가 이미 실행된 경우
@@ -583,6 +604,7 @@ public class ToolCallingExecutor {
             boolean duplicateToolCall =
                     response.toolCalls()
                             .stream()
+                            .filter(call -> searchFailures.previous(call, toolExecutionContext) == null)
                             .anyMatch(toolCall -> {
                                 String toolCallKey =
                                         createToolCallKey(
@@ -741,7 +763,24 @@ public class ToolCallingExecutor {
                 toolResults = response.toolCalls().stream().map(call ->
                         ToolResult.failure("프로젝트 원문을 다른 도구로 전달할 수 없습니다. 확인된 근거로 답변하세요.")).toList();
             } else {
-                toolResults = toolCallProcessor.execute(response.toolCalls(), toolExecutionContext);
+                if (cachedFailures.stream().noneMatch(Objects::nonNull)) {
+                    toolResults = toolCallProcessor.execute(response.toolCalls(), toolExecutionContext);
+                } else {
+                    List<ChatModelToolCall> pendingCalls = new ArrayList<>();
+                    for (int i = 0; i < cachedFailures.size(); i++) {
+                        if (cachedFailures.get(i) == null) pendingCalls.add(response.toolCalls().get(i));
+                    }
+                    var pendingResults = toolCallProcessor.execute(pendingCalls, toolExecutionContext).iterator();
+                    List<ToolResult> mergedResults = new ArrayList<>();
+                    for (ToolResult cached : cachedFailures) {
+                        mergedResults.add(cached == null ? pendingResults.next() : cached);
+                    }
+                    toolResults = List.copyOf(mergedResults);
+                }
+            }
+            successfulToolResult |= toolResults.stream().anyMatch(result -> result != null && result.success());
+            for (int i = 0; i < Math.min(response.toolCalls().size(), toolResults.size()); i++) {
+                searchFailures.record(response.toolCalls().get(i), toolExecutionContext, toolResults.get(i));
             }
             // Collect only real web search results from this request. Keep existing file-source indices stable.
             for (int index = 0; index < Math.min(response.toolCalls().size(), toolResults.size()); index++) {
@@ -759,7 +798,9 @@ public class ToolCallingExecutor {
             }
 
             if (toolResults.stream().anyMatch(result -> result == null || !result.success())) {
-                request.suppressAutoTitle();
+                // A failed Tool must not seed automatic memory, but a later successful answer
+                // can still receive a title. Actual model/SSE errors retain their own guard.
+                request.suppressMemoryExtraction();
             }
 
             if (progressReporter != null) {
@@ -779,7 +820,7 @@ public class ToolCallingExecutor {
                         .distinct()
                         .collect(Collectors.joining(System.lineSeparator() + System.lineSeparator()));
 
-                if (content.isBlank()) {
+                if (content.isBlank() || toolResults.stream().noneMatch(result -> result != null && result.success())) {
                     request.suppressAutoTitle();
                 }
                 return chatStreamingExecutor.executeCompletedResponse(
@@ -804,8 +845,8 @@ public class ToolCallingExecutor {
                             || toolResult.content().isBlank()
                             ? "영상 생성 도구 실행에 실패했습니다."
                             : toolResult.content();
-                    log.warn("영상 생성 도구 실패. 추가 Tool Calling 중단. round={}, tool={}, reason={}",
-                            round, toolCall.name(), reason);
+                    log.warn("영상 생성 도구 실패. 추가 Tool Calling 중단. round={}, tool={}, reasonCode={}",
+                            round, toolCall.name(), toolResult == null ? ToolResult.FailureReason.TOOL_EXECUTION_ERROR : toolResult.failureReason());
                     if (progressReporter != null) {
                         progressReporter.completed("tool_execution", "영상 생성 실패");
                     }
@@ -1113,15 +1154,7 @@ public class ToolCallingExecutor {
                     continue;
                 }
 
-                log.info(
-                        "attachment_search exactSourcePath 자동 read. "
-                                + "query={}, sourcePath={}",
-                        getStringArgument(
-                                searchToolCall.arguments(),
-                                "query"
-                        ),
-                        exactSourcePath
-                );
+                log.info("attachment_search exactSourcePath 자동 read. roomId={}", request.getRoomId());
 
                 List<ToolResult> readSourceResults =
                         toolCallProcessor.execute(
@@ -1611,15 +1644,12 @@ public class ToolCallingExecutor {
             log.warn(
                     "Tool Calling 최종 답변이 비어 있거나 불완전합니다. "
                             + "최종 답변 생성을 재시도합니다. attempt={}/{}, "
-                            + "contentLength={}, content={}",
+                            + "contentLength={}",
                     attempt,
                     maxAttempts,
                     content == null
                             ? 0
-                            : content.length(),
-                    summarizeContentForLog(
-                            content
-                    )
+                            : content.length()
             );
 
             attemptRequest =

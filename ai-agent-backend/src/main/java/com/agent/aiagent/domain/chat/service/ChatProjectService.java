@@ -24,7 +24,7 @@ public class ChatProjectService {
     public record Request(String name, String description, String icon, String color, Boolean favorite) {}
     public record Response(String id, String name, String description, String icon, String color, boolean favorite,
                            long roomCount, LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime lastActivityAt,
-                           String defaultPersonaId, ChatRoomModelSelection modelSelection, long sharedFileCount, long memoryCount) {}
+                           String defaultPersonaId, ChatRoomModelSelection modelSelection, long sharedFileCount, long memoryCount, boolean ragExternalConsent) {}
     private record Activity(long count, LocalDateTime last) {}
 
     private final ChatProjectRepository projects;
@@ -99,14 +99,15 @@ public class ChatProjectService {
 
     public ChatRoomResponse move(String roomId, String projectId) {
         return mutate(() -> {
-            if (projectId != null) locked(projectId);
+            ChatProject target = projectId == null ? null : locked(projectId);
             ChatRoom room = rooms.findForTitleUpdate(roomId).orElseThrow(() ->
                     new ResponseStatusException(HttpStatus.NOT_FOUND, "채팅방을 찾을 수 없습니다."));
             personas.requireInactiveRooms(List.of(roomId));
             // Update only membership; no recreation, message reads or timestamp changes.
+            if (Objects.equals(room.getProjectId(), projectId)) return ChatRoomResponse.from(room);
             rooms.moveProject(roomId, projectId);
             return new ChatRoomResponse(room.getId(), room.getTitle(), room.isPinned(), room.getCreatedAt(),
-                    room.getUpdatedAt(), room.getTitleState(), room.getPersonaId(), room.modelSelection(), projectId, room.effectivePersonaMode(), room.projectRagEnabled(), false);
+                    room.getUpdatedAt(), room.getTitleState(), room.getPersonaId(), room.modelSelection(), projectId, room.effectivePersonaMode(), room.projectRagEnabled(), target != null && target.ragConsent());
         });
     }
 
@@ -147,7 +148,7 @@ public class ChatProjectService {
     private Response response(ChatProject p, Activity a, long sharedFileCount, long memoryCount) {
         LocalDateTime last = a != null && a.last().isAfter(p.getUpdatedAt()) ? a.last() : p.getUpdatedAt();
         return new Response(p.getId(), p.getName(), p.getDescription(), p.getIcon(), p.getColor(),
-                p.isFavorite(), a == null ? 0 : a.count(), p.getCreatedAt(), p.getUpdatedAt(), last, p.getDefaultPersonaId(), p.modelSelection(), sharedFileCount, memoryCount);
+                p.isFavorite(), a == null ? 0 : a.count(), p.getCreatedAt(), p.getUpdatedAt(), last, p.getDefaultPersonaId(), p.modelSelection(), sharedFileCount, memoryCount, p.ragConsent());
     }
 
     private void validate(Request r) {

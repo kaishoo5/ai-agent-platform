@@ -18,6 +18,7 @@ export interface ChatProject extends ChatProjectDraft {
     lastActivityAt: string;
     defaultPersonaId?: string | null;
     modelSelection?: ChatRoomModelSelection;
+    ragExternalConsent?: boolean;
 }
 
 
@@ -25,4 +26,5 @@ export interface ChatProjectAiSettings {
     instructions: string;
     defaultPersonaId: string | null;
     modelSelection: ChatRoomModelSelection;
+    ragExternalConsent?: boolean;
 }

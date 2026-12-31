@@ -96,6 +96,7 @@ class ProjectUnifiedRagIntegrationTest {
         when(models.getTextModel()).thenReturn("gemini:fixture");
         var denied = service.search(ctx(room, List.of(), "gemini:fixture", false), "환불 정책", "PROJECT", null, null);
         assertThat(denied.success()).isFalse();
+        assertThat(denied.failureReason()).isEqualTo(com.agent.aiagent.domain.tool.model.ToolResult.FailureReason.EXTERNAL_CONSENT_REQUIRED);
         verifyNoInteractions(embedding, model);
 
         // Local Ollama can use project text, but external reranking without consent cannot.
@@ -119,6 +120,30 @@ class ProjectUnifiedRagIntegrationTest {
         assertThat(service.search(ctx(room, List.of(), "gemini:fixture", true), "환불 정책", "PROJECT", null, null).success()).isFalse();
         assertThat(service.search(ctx(room, List.of(attached.getId()), "gemini:fixture", true), "환불 정책", "ALL", null, null)).isNull();
         assertThat(projectFiles.findById(shared.getId())).isPresent();
+    }
+
+    @Test
+    void inheritedConsentAndRoomOverrideAreEnforcedAtActualSearch() {
+        var a = project(); var b = project(); var room = room(a); var general = room(null);
+        projectFile(a, "환불 정책 공용 근거", "txt");
+        projectFile(b, "환불 정책 외부 프로젝트 비밀", "txt");
+        a.updateRagConsent(true);
+        projects.saveAndFlush(a);
+        em.flush(); em.clear();
+        room = rooms.findById(room.getId()).orElseThrow();
+        assertThat(room.projectRagConsent()).isTrue();
+        when(embedding.embed(List.of("환불 정책"))).thenReturn(List.of(List.of(1.0, 0.0)));
+        when(models.getTextModel()).thenReturn("ollama:fixture");
+        var admitted = ctx(room, List.of(), "gemini:fixture", true);
+        var allowed = service.search(admitted, "환불 정책", "PROJECT", null, null);
+        assertThat(allowed.content()).contains("공용 근거").doesNotContain("외부 프로젝트 비밀");
+        room.updateProjectRag(true, ChatRoom.RagConsentMode.DENY);
+        rooms.saveAndFlush(room);
+        assertThat(service.search(ctx(room, List.of(), "gemini:fixture", true), "환불 정책", "PROJECT", null, null).failureReason())
+                .isEqualTo(com.agent.aiagent.domain.tool.model.ToolResult.FailureReason.EXTERNAL_CONSENT_REQUIRED);
+        assertThat(service.search(ctx(room, List.of(), "ollama:fixture", false), "환불 정책", "PROJECT", null, null).success()).isTrue();
+        assertThat(service.search(ctx(general, List.of(), "gemini:fixture", true), "환불 정책", "PROJECT", null, null).failureReason())
+                .isEqualTo(com.agent.aiagent.domain.tool.model.ToolResult.FailureReason.PROJECT_ACCESS_DENIED);
     }
 
     @Test

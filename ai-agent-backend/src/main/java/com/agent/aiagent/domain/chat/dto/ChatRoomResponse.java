@@ -26,6 +26,10 @@ public record ChatRoomResponse(
     }
 
     public static ChatRoomResponse from(ChatRoom chatRoom) {
+        return from(chatRoom, chatRoom.projectRagConsent());
+    }
+
+    public static ChatRoomResponse from(ChatRoom chatRoom, boolean effectiveRagConsent) {
         return new ChatRoomResponse(
                 chatRoom.getId(),
                 chatRoom.getTitle(),
@@ -38,7 +42,7 @@ public record ChatRoomResponse(
                 chatRoom.getProjectId(),
                 chatRoom.effectivePersonaMode(),
                 chatRoom.projectRagEnabled(),
-                chatRoom.projectRagConsent()
+                effectiveRagConsent
         );
     }
 }

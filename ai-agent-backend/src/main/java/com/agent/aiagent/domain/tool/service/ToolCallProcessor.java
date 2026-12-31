@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.ArrayList;
 
 @Component
 @RequiredArgsConstructor
@@ -49,16 +50,16 @@ public class ToolCallProcessor {
             }
         }
 
-        return toolCalls.stream()
-                .map(toolCall ->
-                        toolExecutor.execute(
-                                new ToolExecutionRequest(
-                                        toolCall.name(),
-                                        toolCall.arguments(),
-                                        safeContext
-                                )
-                        )
-                )
-                .toList();
+        AttachmentSearchFailures failures = new AttachmentSearchFailures();
+        List<ToolResult> results = new ArrayList<>();
+        for (ChatModelToolCall call : toolCalls) {
+            ToolResult result = failures.previous(call, safeContext);
+            if (result == null) {
+                result = toolExecutor.execute(new ToolExecutionRequest(call.name(), call.arguments(), safeContext));
+                failures.record(call, safeContext, result);
+            }
+            results.add(result);
+        }
+        return List.copyOf(results);
     }
 }

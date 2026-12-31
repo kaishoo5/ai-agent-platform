@@ -334,7 +334,7 @@ export const useChatStore = create<ChatStore>((
             const saved = await saveProjectAiSettings(id, draft);
             projectRevision++;
             set(state => ({projects: state.projects.map(p => p.id === id
-                ? {...p, defaultPersonaId: saved.defaultPersonaId, modelSelection: saved.modelSelection} : p)}));
+                ? {...p, defaultPersonaId: saved.defaultPersonaId, modelSelection: saved.modelSelection, ragExternalConsent: saved.ragExternalConsent} : p)}));
             return saved;
         } finally {set({projectBusy: false});}
     },

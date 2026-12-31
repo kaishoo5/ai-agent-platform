@@ -48,13 +48,38 @@ public class ChatRoom {
 
     public boolean projectRagEnabled() { return !Boolean.FALSE.equals(projectRagEnabled); }
 
+    @Column(name = "PROJECT_RAG_CONSENT_DENIED")
+    private Boolean projectRagConsentDenied;
+
+    public enum RagConsentMode { INHERIT, ALLOW, DENY }
+
+    public RagConsentMode ragConsentMode() {
+        if (projectId == null) return RagConsentMode.INHERIT;
+        if (Boolean.TRUE.equals(projectRagConsentDenied)) return RagConsentMode.DENY;
+        return projectId.equals(projectRagConsentId) ? RagConsentMode.ALLOW : RagConsentMode.INHERIT;
+    }
+
     public boolean projectRagConsent() {
-        return projectId != null && projectId.equals(projectRagConsentId);
+        return projectRagConsent(ragConsentMode() == RagConsentMode.INHERIT && project != null && project.ragConsent());
+    }
+
+    public boolean projectRagConsent(boolean projectDefault) {
+        if (projectId == null) return false;
+        return switch (ragConsentMode()) {
+            case INHERIT -> projectDefault;
+            case ALLOW -> true;
+            case DENY -> false;
+        };
     }
 
     public void updateProjectRag(boolean enabled, boolean consent) {
+        updateProjectRag(enabled, consent ? RagConsentMode.ALLOW : RagConsentMode.DENY);
+    }
+
+    public void updateProjectRag(boolean enabled, RagConsentMode mode) {
         projectRagEnabled = enabled;
-        projectRagConsentId = consent ? projectId : null;
+        projectRagConsentId = mode == RagConsentMode.ALLOW ? projectId : null;
+        projectRagConsentDenied = mode == RagConsentMode.DENY ? true : null;
     }
 
     @ManyToOne(fetch = FetchType.LAZY)

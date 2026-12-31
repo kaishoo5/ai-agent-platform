@@ -874,7 +874,7 @@ public class ChatStreamingExecutor {
         String roomId =
                 request.getRoomId();
 
-        if (request.usedProjectRag()) return;
+        if (request.usedProjectRag() || request.usedProjectMemory()) return;
         if (hasZipAttachment(request)) {
             log.info(
                     "ZIP 프로젝트 분석 요청이므로 Agent Memory 갱신을 생략합니다. roomId={}",
@@ -901,7 +901,7 @@ public class ChatStreamingExecutor {
         if (request.getProjectMemorySnapshot() != null || request.getRagProjectId() != null) {
             var snapshot = request.getProjectMemorySnapshot();
             if (projectMemory != null && snapshot != null && snapshot.automatic() && snapshot.enabled() && normal
-                    && !request.isRegenerate() && !request.isAutoTitleSuppressed()
+                    && !request.isRegenerate() && !request.isMemoryExtractionSuppressed()
                     && (request.getFileIds() == null || request.getFileIds().isEmpty())) {
                 Thread.startVirtualThread(context.wrap(() -> projectMemory.autoExtract(snapshot, userContent, assistantContent, request.getPersistedUserMessageId())));
             }

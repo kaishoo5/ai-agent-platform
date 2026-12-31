@@ -66,7 +66,8 @@ class ProjectMemoryModelContextTest {
         }));
         verify(persistence).saveAssistantMessage(eq("room"),eq("최종 답변"),isNull(),
                 argThat(json -> json.contains("PROJECT_MEMORY") && json.contains("memoryId") && !json.contains("백엔드는 Java 25")));
-        verifyNoInteractions(global,titles,processor);
+        verifyNoInteractions(global,processor);
+        verify(titles).afterReply(request, "최종 답변");
     }
 
     @Test
@@ -77,6 +78,7 @@ class ProjectMemoryModelContextTest {
         verify(processor).execute(argThat(calls -> calls.size()==1 && "project_memory_save".equals(calls.getFirst().name())),
                 argThat(ctx -> ctx.memorySnapshot()!=null && ctx.memorySnapshot().projectId().equals("project")));
         verify(persistence).saveAssistantMessage(eq("room"),eq("프로젝트 기억에 저장했습니다."),isNull(),isNull());
-        verifyNoInteractions(provider,global,titles);
+        verifyNoInteractions(provider,global);
+        verify(titles).afterReply(request, "프로젝트 기억에 저장했습니다.");
     }
 }

@@ -44,7 +44,7 @@ function ChatPage() {
 
     return (
         <div className="chat-page">
-            <header className="chat-header">
+            <header className={project ? "chat-header project-chat-header" : "chat-header"}>
                 <div className="chat-header-title">
                     <strong>
                         {activeRoom?.title || "New conversation"}
@@ -82,6 +82,7 @@ function ChatPage() {
 
             {project && activeRoom && <ProjectRagControl key={activeRoom.id + ":" + project.id + ":" + ragRefresh}
                 roomId={activeRoom.id} projectId={project.id} fileCount={project.sharedFileCount ?? 0}
+                projectConsent={project.ragExternalConsent ?? false}
                 blocked={generatingRoomId === activeRoom.id}/>}
             <ChatBudgetBanner generating={isGenerating}/>
             <ChatMessageList />
