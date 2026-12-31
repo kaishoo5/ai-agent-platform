@@ -91,7 +91,7 @@ class RagNumericQueryIntentTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "5분짜리 영상 요약해줘", "summarize the 5-minute video", "환불 정책 3가지",
-            "환불 정책 100", "refund policy 100", "계약 3개 발생"
+            "환불 정책 100", "refund policy 100", "Refund Policy 100", "계약 3개 발생"
     })
     void ambiguousQuantitiesDoNotGateVectorCandidates(String question) {
         var query = RagKeywordMatcher.query(question);
@@ -115,6 +115,14 @@ class RagNumericQueryIntentTest {
             assertThat(comparison.results().get(mode).hits())
                     .containsExactlyElementsOf(engine.service.inspect("room", FILES, question, 5, mode).hits());
         }
+    }
+
+    @Test
+    void countBeforeANounIsNotMistakenForAnOutputCommand() {
+        var query = RagKeywordMatcher.query("설비 3개 설명서 분실 내역");
+        assertThat(query.terms()).contains("3개", "설명서");
+        assertThat(query.strictNumeric()).isFalse();
+        assertThat(RagKeywordMatcher.match(query, RagKeywordMatcher.document(REFUND)).numericCompatible()).isTrue();
     }
 
     @Test

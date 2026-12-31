@@ -32,12 +32,16 @@ final class RagNumericQueryIntent {
             "(줄|가지|개|글자|자|단어|문장|항목|포인트|예시|사례|페이지|초|분|시간)(짜리|으로|로|이내로|이내|정도로|정도|씩|만|까지|정도만|가량|의|을|를|은|는)?");
     private static final Pattern KOREAN_FACT = Pattern.compile(
             "[0-9]+(?:만원|억원|천원|원|달러|년|월|일)(?:은|는|이|가|을|를|의|에|마다|부터|까지)?");
+    // Shared command conjugations. A noun such as 설명서 or 요약본 is not a command prefix.
+    private static final String REQUEST_ENDING =
+            "(?:해줘요|해줘|해주세요|해줄래|해줄수있어|해봐|해서|하세요|하기|하라|합니다|해|"
+                    + "어주세요|어줘|어줄래|주세요|줘요|줘|줄래|줄수있어|주면)?";
     private static final Pattern KOREAN_REQUEST = Pattern.compile(
-            "(?:요약|정리|작성|설명|소개|알려|보여|찾아|찾기|뽑아|추천|추출|생성|만들|제공|출력|나열|제시)(?:[가-힣]*)");
+            "(?:요약|정리|작성|설명|소개|알려|보여|찾아|찾기|뽑아|추천|추출|생성|만들|제공|출력|나열|제시)" + REQUEST_ENDING);
     private static final Pattern KOREAN_GENERATE = Pattern.compile(
-            "(?:요약|정리|작성|생성|만들|출력|제작)(?:[가-힣]*)");
+            "(?:요약|정리|작성|생성|만들|출력|제작)" + REQUEST_ENDING);
     private static final Pattern KOREAN_RETRIEVE = Pattern.compile(
-            "(?:찾아|찾기|검색|조회|불러|추천|보여)(?:[가-힣]*)");
+            "(?:찾아|찾기|검색|조회|불러|추천|보여)" + REQUEST_ENDING);
     private static final Pattern KOREAN_MEDIA = Pattern.compile("(?:영상|동영상|쇼츠|클립|요약본)(?:으로|로|을|를|의|은|는)?");
     private static final Pattern ASCII_IDENTIFIER = Pattern.compile("[a-z][a-z0-9._+#-]{1,}");
     private static final Set<String> ENGLISH_REQUEST = Set.of(
@@ -221,7 +225,7 @@ final class RagNumericQueryIntent {
             // A labeled identifier ("Java 25", "HTTP 403", "version 25") is strong evidence.
             // A trailing unqualified integer after prose ("refund policy 100") is not.
             boolean simpleLabel = tokens.subList(0, index - 1).stream().allMatch(ENGLISH_LEADING::contains);
-            boolean explicitLabel = rawTokens.get(index - 1).chars().anyMatch(Character::isUpperCase)
+            boolean explicitLabel = rawTokens.get(index - 1).chars().filter(Character::isUpperCase).count() >= 2
                     || NUMERIC_ANCHORS.contains(previous);
             return simpleLabel || explicitLabel ? Role.TARGET : Role.AMBIGUOUS;
         }
