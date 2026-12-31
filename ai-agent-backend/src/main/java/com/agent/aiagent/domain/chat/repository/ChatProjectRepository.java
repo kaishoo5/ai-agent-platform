@@ -10,6 +10,15 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 public interface ChatProjectRepository extends JpaRepository<ChatProject, String> {
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update ChatProject p set p.defaultPersonaId = null where p.defaultPersonaId = :id")
+    int clearDefaultPersona(@Param("id") String id);
+
+    long countByDefaultPersonaId(String id);
+
+    @Query("select p.defaultPersonaId, count(p) from ChatProject p where p.defaultPersonaId is not null group by p.defaultPersonaId")
+    java.util.List<Object[]> countDefaultPersonaLinks();
+
     boolean existsByNameKey(String nameKey);
     boolean existsByNameKeyAndIdNot(String nameKey, String id);
 

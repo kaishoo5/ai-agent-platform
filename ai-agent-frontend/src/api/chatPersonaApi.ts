@@ -1,5 +1,5 @@
 import api from "./api";
-import type {ChatPersona, ChatPersonaDraft} from "../types/chatPersona";
+import type {ChatPersona, ChatPersonaDraft, ChatPersonaMode} from "../types/chatPersona";
 import type {ChatRoomResponse} from "../types/chat";
 
 const path = "/api/settings/chat-personas";
@@ -30,6 +30,6 @@ export async function deleteChatPersona(id: string) {
     await api.delete(`${path}/${encodeURIComponent(id)}`);
 }
 
-export async function assignChatPersona(roomId: string, personaId: string | null) {
-    return (await api.patch<ChatRoomResponse>(`/api/chat/rooms/${encodeURIComponent(roomId)}/persona`, {personaId})).data;
+export async function assignChatPersona(roomId: string, personaId: string | null, mode?: ChatPersonaMode) {
+    return (await api.patch<ChatRoomResponse>(`/api/chat/rooms/${encodeURIComponent(roomId)}/persona`, {personaId, ...(mode ? {mode} : {})})).data;
 }

@@ -137,3 +137,24 @@
 .chat-search-project-filter {display: flex; align-items: center; gap: 8px; padding: 8px 0;}
 .chat-search-project-filter select {flex: 1; max-width: 80%;}
 .chat-search-project-name {opacity: .75;}
+
+.project-ai-dialog {
+    width: min(560px, calc(100vw - 24px));
+}
+.project-ai-dialog select {
+    min-width: 0;
+    background: var(--theme-input);
+    color: var(--theme-text);
+    border: 1px solid var(--theme-border);
+    border-radius: 6px;
+    padding: 8px;
+}
+.project-ai-dialog textarea {
+    resize: vertical;
+}
+.project-ai-dialog footer {
+    flex-wrap: wrap;
+}
+.project-ai-dialog > p {
+    overflow-wrap: anywhere;
+}

@@ -34,6 +34,7 @@ class ChatRoomModelOrchestratorTest {
         var emitter = mock(SseEmitter.class);
         when(rooms.begin("room")).thenReturn(lease);
         when(lease.instructions()).thenReturn("saved persona");
+        when(lease.projectInstructions()).thenReturn("saved project");
         when(lease.modelId(ChatModelType.TEXT)).thenReturn("ollama:snapshot-text");
         when(lease.modelId(ChatModelType.VISION)).thenReturn("gemini:snapshot-vision");
         when(streaming.createEmitter()).thenReturn(emitter);
@@ -53,6 +54,8 @@ class ChatRoomModelOrchestratorTest {
         assertThat(capture.getValue().selectedModelId()).isEqualTo(type == ChatModelType.TEXT
                 ? "ollama:snapshot-text" : "gemini:snapshot-vision");
         assertThat(capture.getValue().personaInstructions()).isEqualTo("saved persona");
+        assertThat(capture.getValue().projectInstructions()).isEqualTo("saved project");
+        assertThat(raw.projectInstructions()).isNull();
         assertThat(raw.selectedModelId()).isNull();
         verify(summary).refreshSummaryIfNeeded("room", true);
         verifyNoInteractions(persistence);

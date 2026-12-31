@@ -161,7 +161,8 @@ public class ChatOrchestrator {
             toolCallingExecutor.execute(
                     emitter,
                     request,
-                    executionContext.modelRequest().withPersonaInstructions(lease.instructions())
+                    executionContext.modelRequest().withProjectInstructions(lease.projectInstructions())
+                            .withPersonaInstructions(lease.instructions())
                             .withSelectedModelId(lease.modelId(executionContext.modelRequest().modelType())),
                     executionContext.sources(),
                     executionContext.documentFileIds(),

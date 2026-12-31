@@ -137,7 +137,7 @@ export default function ChatPersonasPage() {
                     <div className="prompt-grid">{filtered.map((item) => (
                         <article className="prompt-card" key={item.id}>
                             <strong>{item.icon} {item.name}{item.defaultRole ? " · 기본 역할" : ""}</strong>
-                            <small>{item.description} · 연결된 채팅방 {item.linkedRoomCount}개</small>
+                            <small>{item.description} · 연결된 채팅방 {item.linkedRoomCount}개 · 프로젝트 {item.linkedProjectCount ?? 0}개</small>
                             <pre>{item.instructions}</pre>
                             <div className="prompt-actions">
                                 <button disabled={busy || loading} onClick={() => void run(async () => {
@@ -155,8 +155,9 @@ export default function ChatPersonasPage() {
                                 }, "역할을 복제했습니다.")}>복제</button>
                                 <button disabled={busy || loading} onClick={() => void run(async () => {
                                     const latest = await getChatPersona(item.id);
-                                    if (!window.confirm(`"${latest.name}" 역할을 삭제할까요? 연결된 채팅방 ${latest.linkedRoomCount}개는 역할 없음으로 변경됩니다. 기존 메시지는 유지됩니다.`)) return;
+                                    if (!window.confirm(`"${latest.name}" 역할을 삭제할까요? 직접 연결된 채팅방 ${latest.linkedRoomCount}개는 역할 없음으로 변경되고, 프로젝트 ${latest.linkedProjectCount ?? 0}개의 기본 역할은 해제됩니다. 상속 채팅방은 남은 기본 설정을 따릅니다. 기존 메시지는 유지됩니다.`)) return;
                                     await deleteChatPersona(item.id);
+                                    useChatStore.getState().clearDeletedProjectPersona(item.id);
                                     await useChatStore.getState().refreshRooms();
                                     reload();
                                     setNotice("역할을 삭제했습니다.");

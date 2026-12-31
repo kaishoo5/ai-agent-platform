@@ -1,3 +1,5 @@
+export type ChatPersonaMode = "INHERIT" | "DIRECT" | "NONE";
+
 export interface ChatPersonaDraft {
     name: string;
     description: string;
@@ -9,6 +11,7 @@ export interface ChatPersonaDraft {
 export interface ChatPersona extends ChatPersonaDraft {
     id: string;
     linkedRoomCount: number;
+    linkedProjectCount?: number;
     createdAt: string;
     updatedAt: string;
 }

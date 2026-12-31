@@ -1,6 +1,11 @@
 package com.agent.aiagent.domain.chat.entity;
 
 import jakarta.persistence.*;
+import com.agent.aiagent.domain.chat.dto.ChatRoomModelSelection;
+import com.agent.aiagent.provider.chat.ModelProviderType;
+import com.agent.aiagent.settings.entity.ChatPersona;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -10,7 +15,8 @@ import java.util.UUID;
 
 @Getter
 @Entity
-@Table(name = "chat_project", uniqueConstraints = @UniqueConstraint(name = "uk_chat_project_name", columnNames = "NAME_KEY"))
+@Table(name = "chat_project", uniqueConstraints = @UniqueConstraint(name = "uk_chat_project_name", columnNames = "NAME_KEY"),
+        indexes = @Index(name = "idx_chat_project_persona", columnList = "DEFAULT_PERSONA_ID"))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatProject {
     @Id
@@ -34,6 +40,47 @@ public class ChatProject {
 
     @Column(name = "FAVORITE", nullable = false)
     private boolean favorite;
+
+    @Column(name = "INSTRUCTIONS", columnDefinition = "TEXT")
+    private String instructions;
+
+    @Column(name = "DEFAULT_PERSONA_ID", length = 36)
+    private String defaultPersonaId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "DEFAULT_PERSONA_ID", insertable = false, updatable = false,
+            foreignKey = @ForeignKey(name = "fk_chat_project_default_persona"))
+    private ChatPersona defaultPersona;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "TEXT_PROVIDER", length = 16)
+    private ModelProviderType textProvider;
+
+    @Column(name = "TEXT_MODEL", length = 500)
+    private String textModel;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "VISION_PROVIDER", length = 16)
+    private ModelProviderType visionProvider;
+
+    @Column(name = "VISION_MODEL", length = 500)
+    private String visionModel;
+
+    public ChatRoomModelSelection modelSelection() {
+        return new ChatRoomModelSelection(textProvider, textModel, visionProvider, visionModel);
+    }
+
+    public void updateAiSettings(String instructions, String personaId, ChatRoomModelSelection models) {
+        this.instructions = instructions;
+        this.defaultPersonaId = personaId;
+        this.textProvider = models.textProvider();
+        this.textModel = models.textModel();
+        this.visionProvider = models.visionProvider();
+        this.visionModel = models.visionModel();
+        this.updatedAt = LocalDateTime.now();
+    }
 
     @Column(name = "CREATED_AT", nullable = false, updatable = false)
     private LocalDateTime createdAt;
