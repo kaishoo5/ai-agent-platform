@@ -82,6 +82,16 @@ public class ChatProject {
         this.updatedAt = LocalDateTime.now();
     }
 
+    @Column(name = "RAG_EXTERNAL_CONSENT")
+    private Boolean ragExternalConsent;
+
+    public boolean ragConsent() { return Boolean.TRUE.equals(ragExternalConsent); }
+
+    public void updateRagConsent(boolean consent) {
+        ragExternalConsent = consent;
+        updatedAt = LocalDateTime.now();
+    }
+
     @Column(name = "MEMORY_ENABLED")
     private Boolean memoryEnabled;
     @Column(name = "MEMORY_AUTO_EXTRACT")

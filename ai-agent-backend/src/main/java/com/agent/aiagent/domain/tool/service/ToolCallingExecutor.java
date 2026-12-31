@@ -208,6 +208,13 @@ public class ToolCallingExecutor {
 
         Set<String> executedToolCalls =
                 new HashSet<>();
+        AttachmentSearchFailures searchFailures = new AttachmentSearchFailures();
+        String originalQuestion = request.getMessages() == null ? "" : request.getMessages().stream()
+                .filter(m -> "user".equalsIgnoreCase(m.getRole())).reduce((first, second) -> second)
+                .map(m -> m.getContent()).orElse("");
+        ToolExecutionContext.ProjectScope projectScope = request.getRagProjectId() == null ? null
+                : new ToolExecutionContext.ProjectScope(request.getRagProjectId(), request.isProjectRagEnabled(),
+                        request.isProjectRagConsent(), chatModelRequest.selectedModelId(), originalQuestion);
 
         /*
          * 최종 답변 단계에서 앞쪽 Tool Result가 context truncation으로
@@ -288,6 +295,7 @@ public class ToolCallingExecutor {
             }
 
             if (!response.hasToolCalls()) {
+                if (!response.completedNormally()) request.suppressAutoTitle();
                 if (round == 1 && policy.needsSource()) {
                     request.suppressAutoTitle();
                     return chatStreamingExecutor.executeCompletedResponse(
@@ -414,14 +422,11 @@ public class ToolCallingExecutor {
                     log.warn(
                             "ZIP 프로젝트 실제 소스 grounding이 부족합니다. "
                                     + "최종 답변 생성을 보류하고 소스 탐색을 계속합니다. "
-                                    + "round={}, contentLength={}, content={}",
+                                    + "round={}, contentLength={}",
                             round,
                             content == null
                                     ? 0
-                                    : content.length(),
-                            summarizeContentForLog(
-                                    content
-                            )
+                                    : content.length()
                     );
 
                     currentRequest =
@@ -442,14 +447,11 @@ public class ToolCallingExecutor {
                     log.warn(
                             "Tool Calling 최종 응답이 비어 있거나 불완전합니다. "
                                     + "Tool을 비활성화하고 최종 답변을 재생성합니다. "
-                                    + "round={}, contentLength={}, content={}",
+                                    + "round={}, contentLength={}",
                             round,
                             content == null
                                     ? 0
-                                    : content.length(),
-                            summarizeContentForLog(
-                                    content
-                            )
+                                    : content.length()
                     );
 
                     ChatModelRequest finalRequest =
@@ -558,12 +560,20 @@ public class ToolCallingExecutor {
                             request.getRoomId(),
                             documentFileIds,
                             decision.selectedPresetId(),
-                            request.getRagProjectId() == null ? null : new ToolExecutionContext.ProjectScope(
-                                    request.getRagProjectId(), request.isProjectRagEnabled(), request.isProjectRagConsent(),
-                                    chatModelRequest.selectedModelId(), request.getMessages() == null ? "" : request.getMessages().stream()
-                                            .filter(m -> "user".equalsIgnoreCase(m.getRole())).reduce((first, second) -> second)
-                                            .map(m -> m.getContent()).orElse(""))
+                            projectScope, request.getProjectMemorySnapshot(), originalQuestion
                     );
+
+            request.markToolUsed();
+            List<ToolResult> cachedFailures = response.toolCalls().stream()
+                    .map(call -> searchFailures.previous(call, toolExecutionContext)).toList();
+            if (!cachedFailures.isEmpty() && cachedFailures.stream().allMatch(Objects::nonNull)) {
+                request.suppressMemoryExtraction();
+                String reason = cachedFailures.stream().map(ToolResult::content).filter(Objects::nonNull)
+                        .distinct().collect(Collectors.joining("\n"));
+                // The original search already failed; another model round cannot resolve identical conditions.
+                return chatStreamingExecutor.executeCompletedResponse(emitter, request,
+                        reason.isBlank() ? "검색을 완료하지 못했습니다." : reason, videoResults, safeSources);
+            }
 
             /*
              * 동일한 Tool + 동일한 arguments가 이미 실행된 경우
@@ -583,6 +593,7 @@ public class ToolCallingExecutor {
             boolean duplicateToolCall =
                     response.toolCalls()
                             .stream()
+                            .filter(call -> searchFailures.previous(call, toolExecutionContext) == null)
                             .anyMatch(toolCall -> {
                                 String toolCallKey =
                                         createToolCallKey(
@@ -741,7 +752,23 @@ public class ToolCallingExecutor {
                 toolResults = response.toolCalls().stream().map(call ->
                         ToolResult.failure("프로젝트 원문을 다른 도구로 전달할 수 없습니다. 확인된 근거로 답변하세요.")).toList();
             } else {
-                toolResults = toolCallProcessor.execute(response.toolCalls(), toolExecutionContext);
+                if (cachedFailures.stream().noneMatch(Objects::nonNull)) {
+                    toolResults = toolCallProcessor.execute(response.toolCalls(), toolExecutionContext);
+                } else {
+                    List<ChatModelToolCall> pendingCalls = new ArrayList<>();
+                    for (int i = 0; i < cachedFailures.size(); i++) {
+                        if (cachedFailures.get(i) == null) pendingCalls.add(response.toolCalls().get(i));
+                    }
+                    var pendingResults = toolCallProcessor.execute(pendingCalls, toolExecutionContext).iterator();
+                    List<ToolResult> mergedResults = new ArrayList<>();
+                    for (ToolResult cached : cachedFailures) {
+                        mergedResults.add(cached == null ? pendingResults.next() : cached);
+                    }
+                    toolResults = List.copyOf(mergedResults);
+                }
+            }
+            for (int i = 0; i < Math.min(response.toolCalls().size(), toolResults.size()); i++) {
+                searchFailures.record(response.toolCalls().get(i), toolExecutionContext, toolResults.get(i));
             }
             // Collect only real web search results from this request. Keep existing file-source indices stable.
             for (int index = 0; index < Math.min(response.toolCalls().size(), toolResults.size()); index++) {
@@ -759,7 +786,9 @@ public class ToolCallingExecutor {
             }
 
             if (toolResults.stream().anyMatch(result -> result == null || !result.success())) {
-                request.suppressAutoTitle();
+                // A failed Tool must not seed automatic memory, but a later successful answer
+                // can still receive a title. Actual model/SSE errors retain their own guard.
+                request.suppressMemoryExtraction();
             }
 
             if (progressReporter != null) {
@@ -779,7 +808,7 @@ public class ToolCallingExecutor {
                         .distinct()
                         .collect(Collectors.joining(System.lineSeparator() + System.lineSeparator()));
 
-                if (content.isBlank()) {
+                if (content.isBlank() || toolResults.stream().noneMatch(result -> result != null && result.success())) {
                     request.suppressAutoTitle();
                 }
                 return chatStreamingExecutor.executeCompletedResponse(
@@ -804,8 +833,8 @@ public class ToolCallingExecutor {
                             || toolResult.content().isBlank()
                             ? "영상 생성 도구 실행에 실패했습니다."
                             : toolResult.content();
-                    log.warn("영상 생성 도구 실패. 추가 Tool Calling 중단. round={}, tool={}, reason={}",
-                            round, toolCall.name(), reason);
+                    log.warn("영상 생성 도구 실패. 추가 Tool Calling 중단. round={}, tool={}, reasonCode={}",
+                            round, toolCall.name(), toolResult == null ? ToolResult.FailureReason.TOOL_EXECUTION_ERROR : toolResult.failureReason());
                     if (progressReporter != null) {
                         progressReporter.completed("tool_execution", "영상 생성 실패");
                     }
@@ -1113,15 +1142,7 @@ public class ToolCallingExecutor {
                     continue;
                 }
 
-                log.info(
-                        "attachment_search exactSourcePath 자동 read. "
-                                + "query={}, sourcePath={}",
-                        getStringArgument(
-                                searchToolCall.arguments(),
-                                "query"
-                        ),
-                        exactSourcePath
-                );
+                log.info("attachment_search exactSourcePath 자동 read. roomId={}", request.getRoomId());
 
                 List<ToolResult> readSourceResults =
                         toolCallProcessor.execute(
@@ -1611,15 +1632,12 @@ public class ToolCallingExecutor {
             log.warn(
                     "Tool Calling 최종 답변이 비어 있거나 불완전합니다. "
                             + "최종 답변 생성을 재시도합니다. attempt={}/{}, "
-                            + "contentLength={}, content={}",
+                            + "contentLength={}",
                     attempt,
                     maxAttempts,
                     content == null
                             ? 0
-                            : content.length(),
-                    summarizeContentForLog(
-                            content
-                    )
+                            : content.length()
             );
 
             attemptRequest =

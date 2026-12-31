@@ -66,7 +66,8 @@ class ProjectMemoryModelContextTest {
         }));
         verify(persistence).saveAssistantMessage(eq("room"),eq("최종 답변"),isNull(),
                 argThat(json -> json.contains("PROJECT_MEMORY") && json.contains("memoryId") && !json.contains("백엔드는 Java 25")));
-        verifyNoInteractions(global,titles,processor);
+        verifyNoInteractions(global,processor);
+        verify(titles).afterReply(request, "최종 답변");
     }
 
     @Test

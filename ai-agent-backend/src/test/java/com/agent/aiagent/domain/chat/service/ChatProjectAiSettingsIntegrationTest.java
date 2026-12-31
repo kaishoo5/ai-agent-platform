@@ -42,6 +42,7 @@ class ChatProjectAiSettingsIntegrationTest {
     @Autowired private AppSettingRepository appSettings;
     @Autowired private ModelSettingsService modelSettings;
     @Autowired private PlatformTransactionManager manager;
+    @Autowired private ProjectRagSettingsService ragSettings;
 
     private static final ChatRoomModelSelection INHERIT = new ChatRoomModelSelection(null, null, null, null);
     private static final String LOCAL_TEXT = "local-project-text:latest";
@@ -62,7 +63,7 @@ class ChatProjectAiSettingsIntegrationTest {
     }
 
     private ChatProjectAiSettingsService.Settings settings(String instructions, String role, ChatRoomModelSelection models) {
-        return new ChatProjectAiSettingsService.Settings(instructions, role, models);
+        return new ChatProjectAiSettingsService.Settings(instructions, role, models, false);
     }
 
     private String project(String name) {
@@ -71,6 +72,62 @@ class ChatProjectAiSettingsIntegrationTest {
 
     private String role(String name, String instructions, boolean global) {
         return roles.create(new ChatPersonaRequest(name, "", "🤖", instructions, global)).id();
+    }
+
+    @Test
+    void projectConsentInheritanceOverridesRevocationAndMovement() {
+        var service = service();
+        String a = project("consent-a-" + UUID.randomUUID()), b = project("consent-b-" + UUID.randomUUID());
+        List<String> ids = new ArrayList<>();
+        try {
+            String inherited = chatRooms.createRoom(new ChatRoomCreateRequest("inherit", a)).id();
+            String explicit = chatRooms.createRoom(new ChatRoomCreateRequest("explicit", a)).id();
+            String denied = chatRooms.createRoom(new ChatRoomCreateRequest("denied", a)).id();
+            ids.addAll(List.of(inherited, explicit, denied));
+            assertThat(ragSettings.get(inherited).externalConsent()).isFalse();
+            assertThat(ragSettings.get(inherited).consentMode()).isEqualTo(ChatRoom.RagConsentMode.INHERIT);
+            // Legacy boolean grant is still explicitly scoped to the current project.
+            ragSettings.update(explicit, new ProjectRagSettingsService.Request(true, true, a));
+            assertThat(ragSettings.get(explicit).consentMode()).isEqualTo(ChatRoom.RagConsentMode.ALLOW);
+            ragSettings.update(denied, new ProjectRagSettingsService.Request(false, null, a, ChatRoom.RagConsentMode.DENY));
+            service.save(a, new ChatProjectAiSettingsService.Settings("", null, INHERIT, true));
+            assertThat(service.get(a).ragExternalConsent()).isTrue();
+            assertThat(ragSettings.get(inherited).externalConsent()).isTrue();
+            assertThat(ragSettings.get(denied).externalConsent()).isFalse();
+            assertThat(ragSettings.get(denied).enabled()).isFalse();
+            String newRoom = chatRooms.createRoom(new ChatRoomCreateRequest("new", a)).id();
+            ids.add(newRoom);
+            assertThat(chatRooms.getRoom(newRoom).projectRagConsent()).isTrue();
+            // Old settings clients omitting the flag cannot revoke or grant consent.
+            service.save(a, new ChatProjectAiSettingsService.Settings("updated", null, INHERIT));
+            assertThat(service.get(a).ragExternalConsent()).isTrue();
+            try (var admitted = roles.begin(inherited)) {
+                assertThat(admitted.projectRagConsent()).isTrue();
+                service.save(a, new ChatProjectAiSettingsService.Settings("", null, INHERIT, false));
+                assertThat(admitted.projectRagConsent()).isTrue();
+            }
+            try (var next = roles.begin(inherited)) {
+                assertThat(next.projectRagConsent()).isFalse();
+            }
+            assertThat(ragSettings.get(explicit).externalConsent()).isTrue();
+            assertThat(ragSettings.get(inherited).externalConsent()).isFalse();
+            assertThat(projectRepository.findById(a).orElseThrow().memoryConsent()).isFalse();
+            projects.move(explicit, b);
+            assertThat(ragSettings.get(explicit).consentMode()).isEqualTo(ChatRoom.RagConsentMode.INHERIT);
+            assertThat(ragSettings.get(explicit).externalConsent()).isFalse();
+            assertStatus(HttpStatus.CONFLICT, () -> ragSettings.update(explicit,
+                    new ProjectRagSettingsService.Request(true, true, a)));
+            service.save(b, new ChatProjectAiSettingsService.Settings("", null, INHERIT, true));
+            assertThat(ragSettings.get(explicit).externalConsent()).isTrue();
+            projects.move(denied, b);
+            assertThat(ragSettings.get(denied).consentMode()).isEqualTo(ChatRoom.RagConsentMode.INHERIT);
+            assertThat(ragSettings.get(denied).enabled()).isFalse();
+            assertThat(ragSettings.get(denied).externalConsent()).isTrue();
+        } finally {
+            ids.forEach(chatRooms::deleteRoom);
+            projects.delete(a);
+            projects.delete(b);
+        }
     }
 
     @Test

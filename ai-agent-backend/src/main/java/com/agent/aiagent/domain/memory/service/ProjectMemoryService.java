@@ -309,7 +309,7 @@ public class ProjectMemoryService {
         return normalize(topic);
     }
 
-    private static boolean sensitive(String text) { return text != null && SENSITIVE.matcher(text).find(); }
+    public static boolean sensitive(String text) { return text != null && SENSITIVE.matcher(text).find(); }
     private static String normalize(String text) {
         return Normalizer.normalize(text, Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
     }

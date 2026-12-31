@@ -15,7 +15,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ChatProjectAiSettingsService {
-    public record Settings(String instructions, String defaultPersonaId, ChatRoomModelSelection modelSelection) {}
+    public record Settings(String instructions, String defaultPersonaId, ChatRoomModelSelection modelSelection, Boolean ragExternalConsent) {
+        public Settings(String instructions, String defaultPersonaId, ChatRoomModelSelection modelSelection) {
+            this(instructions, defaultPersonaId, modelSelection, null);
+        }
+    }
 
     private final ChatProjectRepository projects;
     private final ChatPersonaRepository roles;
@@ -53,13 +57,14 @@ public class ChatProjectAiSettingsService {
             }
             ChatProject project = projects.lock(id).orElseThrow(ChatProjectAiSettingsService::missing);
             project.updateAiSettings(request.instructions(), request.defaultPersonaId(), request.modelSelection());
+            if (request.ragExternalConsent() != null) project.updateRagConsent(request.ragExternalConsent());
             return response(project);
         }));
     }
 
     private static Settings response(ChatProject project) {
         return new Settings(project.getInstructions() == null ? "" : project.getInstructions(),
-                project.getDefaultPersonaId(), project.modelSelection());
+                project.getDefaultPersonaId(), project.modelSelection(), project.ragConsent());
     }
 
     private static ResponseStatusException missing() {

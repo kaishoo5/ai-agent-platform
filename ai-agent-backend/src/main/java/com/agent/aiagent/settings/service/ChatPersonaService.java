@@ -170,7 +170,8 @@ public class ChatPersonaService {
                 String id = defaultId();
                 room.updatePersona(!id.isEmpty() && personas.existsById(id) ? id : null);
             }
-            return ChatRoomResponse.from(rooms.save(room));
+            return ChatRoomResponse.from(rooms.save(room), projectId != null
+                    && projects.findById(projectId).map(ChatProject::ragConsent).orElse(false));
         });
     }
 
@@ -234,7 +235,7 @@ public class ChatPersonaService {
             return new Snapshot(instructions, project == null ? null : project.getInstructions(), new ChatModelSelection(
                     selected.resolve(ChatModelType.TEXT, projectModels.resolve(ChatModelType.TEXT, defaults.textModelId())),
                     selected.resolve(ChatModelType.VISION, projectModels.resolve(ChatModelType.VISION, defaults.visionModelId()))),
-                    room.getProjectId(), room.projectRagEnabled(), room.projectRagConsent(),
+                    room.getProjectId(), room.projectRagEnabled(), room.projectRagConsent(project != null && project.ragConsent()),
                     project == null ? null : new com.agent.aiagent.domain.memory.service.ProjectMemorySnapshot(room.getId(),
                             project.getId(), project.memoryRevision(), room.membershipRevision(), project.memoryEnabled(),
                             project.memoryAutomatic(), project.memoryConsent()));

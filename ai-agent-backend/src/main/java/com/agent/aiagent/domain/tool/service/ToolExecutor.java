@@ -65,16 +65,9 @@ public class ToolExecutor {
                         ? ToolExecutionContext.empty()
                         : request.context();
 
+        long started = System.nanoTime();
         try {
-            if ("attachment_search".equals(toolName) || "project_memory_save".equals(toolName)) {
-                log.debug("Tool 실행 시작. toolName={}", toolName);
-            } else {
-                log.info(
-                        "Tool 실행 시작. toolName={}, arguments={}",
-                        toolName,
-                        arguments
-                );
-            }
+            log.debug("Tool 실행 시작. toolName={}", toolName);
 
             ToolResult result =
                     optionalTool
@@ -84,24 +77,32 @@ public class ToolExecutor {
                                     context
                             );
 
-            log.info(
-                    "Tool 실행 완료. toolName={}, success={}",
-                    toolName,
-                    result.success()
-            );
-
+            if (result == null) result = ToolResult.failure(ToolResult.FailureReason.TOOL_EXECUTION_ERROR, "도구 응답이 없습니다.");
+            logResult(toolName, arguments, context, result, started);
             return result;
         } catch (Exception exception) {
-            log.error(
-                    "Tool 실행 중 오류가 발생했습니다. toolName={}",
-                    toolName,
-                    exception
-            );
-
-            return ToolResult.failure(
-                    "Tool 실행 중 오류가 발생했습니다: "
-                            + exception.getMessage()
-            );
+            ToolResult result = ToolResult.failure(ToolResult.FailureReason.TOOL_EXECUTION_ERROR,
+                    "Tool 실행 중 오류가 발생했습니다.");
+            logResult(toolName, arguments, context, result, started);
+            return result;
         }
+    }
+
+    // Only trusted reason-code messages are logged; tool content/arguments/exceptions can contain secrets.
+    private void logResult(String toolName, Map<String, Object> arguments, ToolExecutionContext context,
+                           ToolResult result, long started) {
+        long durationMs = (System.nanoTime() - started) / 1_000_000;
+        if (result.success()) {
+            log.info("Tool 실행 완료. toolName={}, success=true, durationMs={}", toolName, durationMs);
+            return;
+        }
+        var project = context.projectScope();
+        String scope = "attachment_search".equals(toolName)
+                ? com.agent.aiagent.domain.rag.service.ProjectRagAccess.scope(
+                        java.util.Objects.toString(arguments.get("scope"), "ALL"), project == null ? context.originalQuestion() : project.question())
+                : "-";
+        log.warn("Tool 실행 실패. toolName={}, reasonCode={}, message={}, roomId={}, projectId={}, scope={}, durationMs={}",
+                toolName, result.failureReason(), result.failureReason().safeMessage(), context.roomId(),
+                project == null ? null : project.projectId(), scope, durationMs);
     }
 }

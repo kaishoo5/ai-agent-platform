@@ -70,7 +70,9 @@ class ProjectRagModelContextTest {
         verify(persistence).saveAssistantMessage(eq("room"), eq("최종 답변"), isNull(),
                 argThat(json -> json != null && json.contains("\"sourceScope\":\"PROJECT\"") && json.contains("https://example.com")));
         assertThat(request.usedProjectRag()).isTrue();
-        assertThat(request.isAutoTitleSuppressed()).isTrue();
-        verifyNoInteractions(memory, titles);
+        assertThat(request.isAutoTitleSuppressed()).isFalse();
+        assertThat(request.isMemoryExtractionSuppressed()).isTrue();
+        verifyNoInteractions(memory);
+        verify(titles).afterReply(request, "최종 답변");
     }
 }

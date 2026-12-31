@@ -82,6 +82,7 @@ function ChatPage() {
 
             {project && activeRoom && <ProjectRagControl key={activeRoom.id + ":" + project.id + ":" + ragRefresh}
                 roomId={activeRoom.id} projectId={project.id} fileCount={project.sharedFileCount ?? 0}
+                projectConsent={project.ragExternalConsent ?? false}
                 blocked={generatingRoomId === activeRoom.id}/>}
             <ChatBudgetBanner generating={isGenerating}/>
             <ChatMessageList />

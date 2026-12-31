@@ -187,6 +187,7 @@
 .project-rag-controls label {display: inline-flex; align-items: center; gap: 5px; cursor: pointer;}
 .project-rag-controls button {color: inherit; background: transparent; border: 1px solid var(--theme-border); border-radius: 5px; padding: 4px 7px; cursor: pointer;}
 .project-rag-controls button:disabled {opacity: .5; cursor: default;}
+.project-rag-controls select {background: var(--theme-input); color: var(--theme-text); border: 1px solid var(--theme-border); border-radius: 5px; padding: 4px 7px; max-width: 100%;}
 
 .project-memory-dialog {width: min(700px, calc(100vw - 24px));}
 .project-memory-dialog > p {overflow-wrap: anywhere;}

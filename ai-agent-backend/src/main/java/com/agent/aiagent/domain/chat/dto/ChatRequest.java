@@ -30,6 +30,14 @@ public class ChatRequest {
     private boolean autoTitleSuppressed;
 
     @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean memoryExtractionSuppressed;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean toolUsed;
+
+    public void suppressMemoryExtraction() { memoryExtractionSuppressed = true; }
+    public void markToolUsed() { toolUsed = true; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String ragProjectId;
     @com.fasterxml.jackson.annotation.JsonIgnore
     private boolean projectRagEnabled;
@@ -70,12 +78,13 @@ public class ChatRequest {
 
     public void recordProjectRagSources(List<com.agent.aiagent.domain.rag.model.ChatSource> sources) {
         projectRagSources = sources.stream().filter(com.agent.aiagent.domain.rag.model.ChatSource::projectSource).toList();
-        if (!projectRagSources.isEmpty()) suppressAutoTitle();
+        if (!projectRagSources.isEmpty()) suppressMemoryExtraction();
     }
 
     public boolean usedProjectRag() { return !projectRagSources.isEmpty(); }
 
     public void suppressAutoTitle() {
         autoTitleSuppressed = true;
+        suppressMemoryExtraction();
     }
 }

@@ -10,6 +10,7 @@ import com.agent.aiagent.domain.rag.model.RagChunk;
 import com.agent.aiagent.domain.rag.model.RetrievedChunk;
 import com.agent.aiagent.domain.tool.model.ToolExecutionContext;
 import com.agent.aiagent.domain.tool.model.ToolResult;
+import static com.agent.aiagent.domain.tool.model.ToolResult.FailureReason.*;
 import com.agent.aiagent.settings.service.ModelSettingsService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,31 +43,34 @@ public class ProjectUnifiedRagService {
     @Transactional
     public ToolResult search(ToolExecutionContext context, String query, String requestedScope, Long startMillis, Long endMillis) {
         var snapshot = context.projectScope();
-        String scope = ProjectRagAccess.scope(requestedScope, snapshot == null ? null : snapshot.question());
+        String scope = ProjectRagAccess.scope(requestedScope, snapshot == null ? context.originalQuestion() : snapshot.question());
         if ("ROOM".equals(scope)) return null;
         if (snapshot != null && ProjectRagAccess.explicitlyNotRetrieval(snapshot.question())) return null;
         if (snapshot == null || snapshot.projectId() == null) {
-            return "PROJECT".equals(scope) ? ToolResult.failure("현재 프로젝트 공용 파일에 접근할 수 없습니다.") : null;
+            return "PROJECT".equals(scope) ? ToolResult.failure(PROJECT_ACCESS_DENIED, "현재 프로젝트 공용 파일에 접근할 수 없습니다.") : null;
         }
         var room = rooms.findForTitleUpdate(context.roomId()).orElse(null);
-        if (room == null || !snapshot.projectId().equals(room.getProjectId()) || !snapshot.enabled() || !room.projectRagEnabled()) {
+        if (room == null || !snapshot.projectId().equals(room.getProjectId())) {
+            return ToolResult.failure(PROJECT_ACCESS_DENIED, "채팅방의 프로젝트 소속이 변경되었거나 프로젝트에 접근할 수 없습니다.");
+        }
+        if (!snapshot.enabled() || !room.projectRagEnabled()) {
             return "PROJECT".equals(scope) || context.fileIds().isEmpty()
-                    ? ToolResult.failure("현재 채팅방의 프로젝트 파일 참고가 꺼져 있거나 소속이 변경되었습니다.") : null;
+                    ? ToolResult.failure(PROJECT_RAG_DISABLED, "현재 채팅방의 프로젝트 파일 참고가 꺼져 있습니다.") : null;
         }
         boolean consent = snapshot.consent() && room.projectRagConsent();
         if (!ProjectRagAccess.permitsModel(snapshot.modelId(), consent)) {
             return "PROJECT".equals(scope) || context.fileIds().isEmpty()
-                    ? ToolResult.failure("프로젝트 원문을 외부 모델에 전달하려면 채팅방의 외부 전송 동의가 필요합니다.") : null;
+                    ? ToolResult.failure(EXTERNAL_CONSENT_REQUIRED, "프로젝트 원문을 외부 모델에 전달하려면 프로젝트 또는 채팅방의 외부 전송 동의가 필요합니다.") : null;
         }
         List<ChatFile> permittedRoom = "PROJECT".equals(scope) || context.fileIds().isEmpty() ? List.of()
                 : roomFiles.findAllByRoomIdAndIdIn(context.roomId(), context.fileIds());
         if (!"PROJECT".equals(scope) && permittedRoom.size() != new HashSet<>(context.fileIds()).size()) {
-            return ToolResult.failure("현재 채팅방에서 허용되지 않은 파일이 포함되어 있습니다.");
+            return ToolResult.failure(PROJECT_ACCESS_DENIED, "현재 채팅방에서 허용되지 않은 파일이 포함되어 있습니다.");
         }
         List<ProjectSharedFile> permittedProject = projectFiles.eligible(snapshot.projectId());
         if (permittedProject.isEmpty()) {
             return "PROJECT".equals(scope) || context.fileIds().isEmpty()
-                    ? ToolResult.failure("현재 프로젝트에 분석 완료된 공용 파일이 없습니다.") : null;
+                    ? ToolResult.failure(NO_ANALYZED_FILES, "현재 프로젝트에 분석 완료된 공용 파일이 없습니다.") : null;
         }
         if (!snapshot.lookupClaim().compareAndSet(false, true)) {
             return ToolResult.failure("이 요청에서 이미 통합 검색이 실행되었습니다. 기존 검색 결과를 사용하세요.");
@@ -95,7 +99,10 @@ public class ProjectUnifiedRagService {
                     ? reranker.rerank(query, ranked, FINAL_TOP_K, rerankModel)
                     : ranked.stream().limit(FINAL_TOP_K).toList();
         }
-        if (ranked.isEmpty()) return ToolResult.failure("허용된 파일 범위에서 관련 원문을 찾지 못했습니다.");
+        if (ranked.isEmpty()) {
+            snapshot.lookupClaim().set(false);
+            return ToolResult.failure(NO_SEARCH_RESULTS, "허용된 파일 범위에서 관련 원문을 찾지 못했습니다.");
+        }
         Map<String, ChatFile> roomMap = new HashMap<>();
         permittedRoom.forEach(file -> roomMap.put(file.getId(), file));
         Map<String, ProjectSharedFile> projectMap = new HashMap<>();
@@ -132,7 +139,11 @@ public class ProjectUnifiedRagService {
         }
         log.debug("Unified RAG roomFiles={}, projectFiles={}, ranked={}, included={}, millis={}", permittedRoom.size(),
                 permittedProject.size(), ranked.size(), sources.size(), (System.nanoTime() - started) / 1_000_000.0);
-        if (sources.isEmpty()) return ToolResult.failure("허용된 파일 범위에서 관련 원문을 찾지 못했습니다.");
+        if (sources.isEmpty()) {
+            snapshot.lookupClaim().set(false);
+            return ToolResult.failure(NO_SEARCH_RESULTS, "허용된 파일 범위에서 관련 원문을 찾지 못했습니다.");
+        }
+        if (sources.stream().noneMatch(ChatSource::projectSource)) snapshot.lookupClaim().set(false);
         return ToolResult.success(content.toString(), Map.of("ragSources", List.copyOf(sources), "unifiedRag", true));
     }
 }
