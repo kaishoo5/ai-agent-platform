@@ -11,6 +11,7 @@ public record ChatPersonaResponse(
         boolean defaultRole,
         long linkedRoomCount,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        long linkedProjectCount
 ) {
 }

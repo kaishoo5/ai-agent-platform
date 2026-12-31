@@ -21,6 +21,11 @@ public class ChatRoomModelService {
     private final GeminiClient gemini;
 
     public ChatRoomResponse update(String roomId, ChatRoomModelSelection request) {
+        validate(request);
+        return rooms.assignModels(roomId, request);
+    }
+
+    public void validate(ChatRoomModelSelection request) {
         if (request == null) throw bad("모델 설정이 필요합니다.");
         validatePair(request.textProvider(), request.textModel());
         validatePair(request.visionProvider(), request.visionModel());
@@ -28,9 +33,7 @@ public class ChatRoomModelService {
                 || request.visionProvider() == ModelProviderType.OLLAMA ? runtime.getInstalledModels() : List.of();
         validateModel(request.textProvider(), request.textModel(), installed, false);
         validateModel(request.visionProvider(), request.visionModel(), installed, true);
-        // Validation may query Ollama but the final mutation is guarded in the
-        // same synchronized admission/transaction boundary as persona changes.
-        return rooms.assignModels(roomId, request);
+        // Validation may query Ollama; final mutation happens in the shared transaction boundary.
     }
 
     private void validatePair(ModelProviderType provider, String model) {

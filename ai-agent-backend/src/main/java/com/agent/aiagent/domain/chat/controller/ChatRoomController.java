@@ -19,10 +19,10 @@ public class ChatRoomController {
 
     @PatchMapping("/{roomId}/persona")
     public ChatRoomResponse updatePersona(@PathVariable String roomId, @RequestBody PersonaRequest request) {
-        return chatPersonaService.assign(roomId, request.personaId());
+        return chatPersonaService.assign(roomId, request.personaId(), request.mode());
     }
 
-    public record PersonaRequest(String personaId) {
+    public record PersonaRequest(String personaId, com.agent.aiagent.domain.chat.entity.ChatRoom.PersonaMode mode) {
     }
 
     @PostMapping

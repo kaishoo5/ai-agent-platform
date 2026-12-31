@@ -1,3 +1,5 @@
+import type {ChatRoomModelSelection} from "./chatRoomModel";
+
 export interface ChatProjectDraft {
     name: string;
     description: string;
@@ -12,4 +14,13 @@ export interface ChatProject extends ChatProjectDraft {
     createdAt: string;
     updatedAt: string;
     lastActivityAt: string;
+    defaultPersonaId?: string | null;
+    modelSelection?: ChatRoomModelSelection;
+}
+
+
+export interface ChatProjectAiSettings {
+    instructions: string;
+    defaultPersonaId: string | null;
+    modelSelection: ChatRoomModelSelection;
 }

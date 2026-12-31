@@ -74,6 +74,51 @@ class ChatRoomModelProviderTest {
     }
 
     @Test
+    void projectAndRoleSnapshotsReachExactProviderModelsAndStayOutOfInternalRequests() {
+        var response = new OllamaChatResponse();
+        response.setMessage(new OllamaChatMessage("assistant", "ok", null));
+        response.setDone(true);
+        var base = List.of(new ChatModelMessage("system", "POLICY"), new ChatModelMessage("user", "question"));
+        var tools = List.of(new ChatModelTool("calculator", "calc", Map.of()));
+        var request = new ChatModelRequest(ChatModelType.TEXT, base, tools)
+                .withProjectInstructions("PROJECT_SENTINEL").withPersonaInstructions("ROLE_SENTINEL")
+                .withSelectedModelId("ollama:project-text");
+        when(ollamaClient.chatOnce(eq("project-text"), anyList(), anyList())).thenAnswer(call -> {
+            List<OllamaChatMessage> sent = call.getArgument(1);
+            assertThat(sent.get(0).getContent()).isEqualTo("POLICY");
+            assertThat(sent.get(1).getContent()).contains("PROJECT_SENTINEL", "낮은 우선순위");
+            assertThat(sent.get(2).getContent()).contains("ROLE_SENTINEL");
+            assertThat(sent.get(3).getContent()).isEqualTo("question");
+            return response;
+        });
+        when(geminiClient.generateContent(anyList(), eq(tools), eq("project-vision"))).thenAnswer(call -> {
+            List<ChatModelMessage> sent = call.getArgument(0);
+            assertThat(sent.get(0).getContent()).isEqualTo("POLICY");
+            assertThat(sent.get(1).getContent()).contains("PROJECT_SENTINEL");
+            assertThat(sent.get(2).getContent()).contains("ROLE_SENTINEL");
+            assertThat(sent.get(3).getContent()).isEqualTo("question");
+            return answer;
+        });
+        assertThat(router.chatOnce(request).content()).isEqualTo("ok");
+        var vision = new ChatModelRequest(ChatModelType.VISION, base, tools)
+                .withProjectInstructions(request.projectInstructions()).withPersonaInstructions(request.personaInstructions())
+                .withSelectedModelId("gemini:project-vision");
+        assertThat(router.chatOnce(vision).content()).isEqualTo("ok");
+        var round = new ChatModelRequestBuilder().appendToolResults(request,
+                List.of(new ChatModelToolCall("calculator", Map.of(), null)), List.of(ToolResult.failure("fixture")), tools);
+        assertThat(round.projectInstructions()).isEqualTo(request.projectInstructions());
+        assertThat(round.selectedModelId()).isEqualTo(request.selectedModelId());
+        assertThat(round.messages()).noneMatch(message -> message.getContent() != null && message.getContent().contains("PROJECT_SENTINEL"));
+        router.chatOnce(round);
+        verifyNoInteractions(settings);
+        when(settings.getTextModel()).thenReturn("gemini:internal");
+        var internal = new ChatModelRequest(ChatModelType.TEXT, base, List.of(), 64);
+        when(geminiClient.generateBriefContent(eq(base), eq("internal"), eq(64))).thenReturn(answer);
+        router.chatOnce(internal);
+        verify(geminiClient).generateBriefContent(eq(base), eq("internal"), eq(64));
+    }
+
+    @Test
     void internalRequestStillUsesGlobalAndFailureNeverFallsBack() {
         when(settings.getTextModel()).thenReturn("gemini:internal");
         when(geminiClient.generateBriefContent(anyList(), eq("internal"), eq(64))).thenReturn(answer);

@@ -1,6 +1,7 @@
 package com.agent.aiagent.domain.chat.service;
 
 import com.agent.aiagent.domain.chat.dto.ChatRoomResponse;
+import com.agent.aiagent.domain.chat.dto.ChatRoomModelSelection;
 import com.agent.aiagent.domain.chat.entity.ChatProject;
 import com.agent.aiagent.domain.chat.entity.ChatRoom;
 import com.agent.aiagent.domain.chat.repository.ChatProjectRepository;
@@ -22,7 +23,8 @@ import java.util.function.Supplier;
 public class ChatProjectService {
     public record Request(String name, String description, String icon, String color, Boolean favorite) {}
     public record Response(String id, String name, String description, String icon, String color, boolean favorite,
-                           long roomCount, LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime lastActivityAt) {}
+                           long roomCount, LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime lastActivityAt,
+                           String defaultPersonaId, ChatRoomModelSelection modelSelection) {}
     private record Activity(long count, LocalDateTime last) {}
 
     private final ChatProjectRepository projects;
@@ -100,7 +102,7 @@ public class ChatProjectService {
             // Update only membership; no recreation, message reads or timestamp changes.
             rooms.moveProject(roomId, projectId);
             return new ChatRoomResponse(room.getId(), room.getTitle(), room.isPinned(), room.getCreatedAt(),
-                    room.getUpdatedAt(), room.getTitleState(), room.getPersonaId(), room.modelSelection(), projectId);
+                    room.getUpdatedAt(), room.getTitleState(), room.getPersonaId(), room.modelSelection(), projectId, room.effectivePersonaMode());
         });
     }
 
@@ -131,7 +133,7 @@ public class ChatProjectService {
     private Response response(ChatProject p, Activity a) {
         LocalDateTime last = a != null && a.last().isAfter(p.getUpdatedAt()) ? a.last() : p.getUpdatedAt();
         return new Response(p.getId(), p.getName(), p.getDescription(), p.getIcon(), p.getColor(),
-                p.isFavorite(), a == null ? 0 : a.count(), p.getCreatedAt(), p.getUpdatedAt(), last);
+                p.isFavorite(), a == null ? 0 : a.count(), p.getCreatedAt(), p.getUpdatedAt(), last, p.getDefaultPersonaId(), p.modelSelection());
     }
 
     private void validate(Request r) {

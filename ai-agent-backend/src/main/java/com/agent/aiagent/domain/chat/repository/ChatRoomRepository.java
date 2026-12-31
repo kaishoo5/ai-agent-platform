@@ -43,8 +43,12 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, String> {
     List<String> findRoomIdsByPersonaId(@Param("id") String id);
 
     @Modifying
-    @Query("update ChatRoom r set r.personaId = null where r.personaId = :id")
-    int clearPersona(@Param("id") String id);
+    @Query("update ChatRoom r set r.personaId = null, r.personaMode = :mode where r.personaId = :id")
+    int clearPersona(@Param("id") String id, @Param("mode") ChatRoom.PersonaMode mode);
+
+    @Query("select r.id from ChatRoom r left join r.project p where r.personaMode = :mode and (p.defaultPersonaId = :id or (:isGlobal = true and p.defaultPersonaId is null))")
+    List<String> findInheritedPersonaRooms(@Param("id") String id, @Param("mode") ChatRoom.PersonaMode mode,
+                                            @Param("isGlobal") boolean isGlobal);
 
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

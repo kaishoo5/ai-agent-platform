@@ -1,11 +1,11 @@
 import {useEffect, useState} from "react";
 import axios from "axios";
 import {listChatPersonas} from "../../api/chatPersonaApi";
-import type {ChatPersona} from "../../types/chatPersona";
+import type {ChatPersona, ChatPersonaMode} from "../../types/chatPersona";
 import {useChatStore} from "../../store/chatStore";
 import "../../styles/chatPersona.css";
 
-export default function ChatPersonaSelector({roomId, personaId}: {roomId: string; personaId?: string | null}) {
+export default function ChatPersonaSelector({roomId, personaId, personaMode, projectId, projectPersonaId}: {roomId: string; personaId?: string | null; personaMode?: ChatPersonaMode; projectId?: string | null; projectPersonaId?: string | null}) {
     const [roles, setRoles] = useState<ChatPersona[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -33,7 +33,7 @@ export default function ChatPersonaSelector({roomId, personaId}: {roomId: string
     async function change(id: string) {
         setError("");
         try {
-            await update(roomId, id || null);
+            await update(roomId, id === "__inherit" ? null : id || null, id === "__inherit" ? "INHERIT" : id ? "DIRECT" : "NONE");
         } catch (failure) {
             setError(axios.isAxiosError(failure) && failure.response?.status === 409
                 ? "응답 생성 완료 후 변경하세요."
@@ -41,16 +41,22 @@ export default function ChatPersonaSelector({roomId, personaId}: {roomId: string
         }
     }
 
-    const unavailable = !!personaId && !roles.some(role => role.id === personaId);
+    const mode = personaMode ?? (personaId ? "DIRECT" : "NONE");
+    const inherited = mode === "INHERIT";
+    const inheritedRole = projectPersonaId ? roles.find(role => role.id === projectPersonaId) : roles.find(role => role.defaultRole);
+    const roleLabel = inheritedRole?.name ?? (projectPersonaId ? "역할 확인 필요" : "역할 없음");
+    const inheritedLabel = `${roleLabel} (${projectPersonaId ? "프로젝트 기본" : "전역 기본"})`;
+    const unavailable = mode === "DIRECT" && !!personaId && !roles.some(role => role.id === personaId);
     return (
         <div className="chat-persona-selector">
             <label>
                 <span>AI 역할</span>
-                <select aria-label="채팅방 AI 역할" value={personaId ?? ""} disabled={generating || !!updating || loading}
+                <select aria-label="채팅방 AI 역할" value={inherited ? "__inherit" : personaId ?? ""} title={inherited ? inheritedLabel : mode === "DIRECT" ? "채팅방 직접 지정" : "명시적 역할 없음"} disabled={generating || !!updating || loading}
                     onChange={(event) => void change(event.target.value)}>
-                    <option value="">역할 없음</option>
+                    {(projectId || inherited) && <option value="__inherit">상속: {inheritedLabel}</option>}
+                    <option value="">역할 없음{projectId ? " (명시적)" : ""}</option>
                     {unavailable && <option value={personaId!} disabled>{loading ? "확인 중..." : "선택된 역할 확인 필요"}</option>}
-                    {roles.map(role => <option value={role.id} key={role.id}>{role.icon} {role.name}</option>)}
+                    {roles.map(role => <option value={role.id} key={role.id}>{role.icon} {role.name} (채팅방 지정)</option>)}
                 </select>
             </label>
             {error && <span role="alert" className="chat-persona-error">{error}</span>}

@@ -2,6 +2,7 @@ package com.agent.aiagent.domain.chat.controller;
 
 import com.agent.aiagent.domain.chat.dto.ChatRoomResponse;
 import com.agent.aiagent.domain.chat.service.ChatProjectService;
+import com.agent.aiagent.domain.chat.service.ChatProjectAiSettingsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -13,6 +14,18 @@ import java.util.List;
 @RequestMapping("/api/chat")
 public class ChatProjectController {
     private final ChatProjectService service;
+    private final ChatProjectAiSettingsService aiSettings;
+
+    @GetMapping("/projects/{id}/ai-settings")
+    public ChatProjectAiSettingsService.Settings getAiSettings(@PathVariable String id) {
+        return aiSettings.get(id);
+    }
+
+    @PutMapping("/projects/{id}/ai-settings")
+    public ChatProjectAiSettingsService.Settings saveAiSettings(@PathVariable String id,
+            @RequestBody ChatProjectAiSettingsService.Settings request) {
+        return aiSettings.save(id, request);
+    }
 
     @GetMapping("/projects")
     public List<ChatProjectService.Response> list() { return service.list(); }

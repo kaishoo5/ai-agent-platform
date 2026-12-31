@@ -5,6 +5,9 @@ import com.agent.aiagent.domain.chat.dto.ChatRoomModelSelection;
 import com.agent.aiagent.provider.chat.ChatModelSelection;
 import com.agent.aiagent.provider.chat.ChatModelType;
 import com.agent.aiagent.domain.chat.entity.ChatRoom;
+import com.agent.aiagent.domain.chat.entity.ChatProject;
+import com.agent.aiagent.domain.chat.repository.ChatProjectRepository;
+import com.agent.aiagent.domain.chat.entity.ChatRoom.PersonaMode;
 import com.agent.aiagent.domain.chat.repository.ChatRoomRepository;
 import com.agent.aiagent.settings.dto.ChatPersonaRequest;
 import com.agent.aiagent.settings.dto.ChatPersonaResponse;
@@ -33,6 +36,7 @@ public class ChatPersonaService {
 
     private final ChatPersonaRepository personas;
     private final ChatRoomRepository rooms;
+    private final ChatProjectRepository projects;
     private final AppSettingRepository settings;
     private final TransactionTemplate transaction;
     private final ModelSettingsService modelSettings;
@@ -41,9 +45,11 @@ public class ChatPersonaService {
     private final Map<String, Integer> activeRooms = new HashMap<>();
 
     public ChatPersonaService(ChatPersonaRepository personas, ChatRoomRepository rooms,
-                              AppSettingRepository settings, PlatformTransactionManager manager, ModelSettingsService modelSettings) {
+                              AppSettingRepository settings, PlatformTransactionManager manager, ModelSettingsService modelSettings,
+                              ChatProjectRepository projects) {
         this.personas = personas;
         this.rooms = rooms;
+        this.projects = projects;
         this.settings = settings;
         this.modelSettings = modelSettings;
         this.transaction = new TransactionTemplate(manager);
@@ -63,11 +69,15 @@ public class ChatPersonaService {
             for (Object[] row : rooms.countPersonaLinks()) {
                 counts.put((String) row[0], (Long) row[1]);
             }
+            Map<String, Long> projectCounts = new HashMap<>();
+            for (Object[] row : projects.countDefaultPersonaLinks()) {
+                projectCounts.put((String) row[0], (Long) row[1]);
+            }
             return personas.findAllByOrderByUpdatedAtDescIdAsc().stream()
                     .filter(p -> p.getName().toLowerCase(Locale.ROOT).contains(term)
                             || p.getDescription().toLowerCase(Locale.ROOT).contains(term)
                             || p.getInstructions().toLowerCase(Locale.ROOT).contains(term))
-                    .map(p -> response(p, defaultId, counts.getOrDefault(p.getId(), 0L)))
+                    .map(p -> response(p, defaultId, counts.getOrDefault(p.getId(), 0L), projectCounts.getOrDefault(p.getId(), 0L)))
                     .sorted((a, b) -> Boolean.compare(b.defaultRole(), a.defaultRole()))
                     .toList();
         });
@@ -126,11 +136,17 @@ public class ChatPersonaService {
 
     public synchronized void delete(String id) {
         tx(() -> {
-            ChatPersona p = find(id);
-            if (rooms.findRoomIdsByPersonaId(id).stream().anyMatch(activeRooms::containsKey)) {
+            // Lock the role before clearing project references. Project writes take
+            // the same lock before assigning a default, preventing dangling links.
+            ChatPersona p = personas.lock(id).orElseThrow(() ->
+                    new ResponseStatusException(HttpStatus.NOT_FOUND, "AI 역할을 찾을 수 없습니다."));
+            if (rooms.findRoomIdsByPersonaId(id).stream().anyMatch(activeRooms::containsKey)
+                    || rooms.findInheritedPersonaRooms(id, PersonaMode.INHERIT, id.equals(defaultId()))
+                    .stream().anyMatch(activeRooms::containsKey)) {
                 throw conflict();
             }
-            rooms.clearPersona(id);
+            rooms.clearPersona(id, PersonaMode.NONE);
+            projects.clearDefaultPersona(id);
             if (id.equals(defaultId())) setDefaultId("");
             personas.delete(p);
             return null;
@@ -148,18 +164,31 @@ public class ChatPersonaService {
             }
             ChatRoom room = new ChatRoom(title);
             room.updateProject(projectId);
-            String id = defaultId();
-            if (!id.isEmpty() && personas.existsById(id)) room.updatePersona(id);
+            if (projectId != null) {
+                room.inheritPersona();
+            } else {
+                String id = defaultId();
+                room.updatePersona(!id.isEmpty() && personas.existsById(id) ? id : null);
+            }
             return ChatRoomResponse.from(rooms.save(room));
         });
     }
 
     public synchronized ChatRoomResponse assign(String roomId, String id) {
+        return assign(roomId, id, null);
+    }
+
+    public synchronized ChatRoomResponse assign(String roomId, String id, PersonaMode requestedMode) {
+        PersonaMode mode = requestedMode == null ? (id == null ? PersonaMode.NONE : PersonaMode.DIRECT) : requestedMode;
+        if ((mode == PersonaMode.DIRECT) != (id != null && !id.isBlank()) || (mode != PersonaMode.DIRECT && id != null)) {
+            throw badRequest("역할 지정 방식과 선택된 역할을 확인해 주세요.");
+        }
         if (activeRooms.containsKey(roomId)) throw conflict();
         return tx(() -> {
             ChatRoom room = room(roomId);
             if (id != null) find(id);
-            room.updatePersona(id);
+            if (mode == PersonaMode.INHERIT) room.inheritPersona();
+            else room.updatePersona(id);
             return ChatRoomResponse.from(room);
         });
     }
@@ -190,19 +219,27 @@ public class ChatPersonaService {
     public synchronized Lease begin(String roomId) {
         Snapshot snapshot = tx(() -> {
             ChatRoom room = room(roomId);
-            String id = room.getPersonaId();
-            String instructions = id == null ? null : personas.findById(id).map(ChatPersona::getInstructions).orElse(null);
+            ChatProject project = room.getProjectId() == null ? null : projects.findById(room.getProjectId()).orElse(null);
+            String id = switch (room.effectivePersonaMode()) {
+                case NONE -> null;
+                case DIRECT -> room.getPersonaId();
+                case INHERIT -> project != null && project.getDefaultPersonaId() != null
+                        ? project.getDefaultPersonaId() : defaultId();
+            };
+            String instructions = id == null || id.isBlank() ? null : personas.findById(id).map(ChatPersona::getInstructions).orElse(null);
             ChatModelSelection defaults = modelSettings.chatDefaults();
             ChatRoomModelSelection selected = room.modelSelection();
-            return new Snapshot(instructions, new ChatModelSelection(
-                    selected.resolve(ChatModelType.TEXT, defaults.textModelId()),
-                    selected.resolve(ChatModelType.VISION, defaults.visionModelId())));
+            ChatRoomModelSelection projectModels = project == null
+                    ? new ChatRoomModelSelection(null, null, null, null) : project.modelSelection();
+            return new Snapshot(instructions, project == null ? null : project.getInstructions(), new ChatModelSelection(
+                    selected.resolve(ChatModelType.TEXT, projectModels.resolve(ChatModelType.TEXT, defaults.textModelId())),
+                    selected.resolve(ChatModelType.VISION, projectModels.resolve(ChatModelType.VISION, defaults.visionModelId()))));
         });
         activeRooms.merge(roomId, 1, Integer::sum);
         return new Lease(roomId, snapshot);
     }
 
-    private record Snapshot(String instructions, ChatModelSelection models) {
+    private record Snapshot(String instructions, String projectInstructions, ChatModelSelection models) {
     }
 
     public final class Lease implements AutoCloseable {
@@ -217,6 +254,10 @@ public class ChatPersonaService {
 
         public String instructions() {
             return snapshot.instructions();
+        }
+
+        public String projectInstructions() {
+            return snapshot.projectInstructions();
         }
 
         public String modelId(ChatModelType type) {
@@ -254,8 +295,12 @@ public class ChatPersonaService {
     }
 
     private ChatPersonaResponse response(ChatPersona p, String defaultId, long count) {
+        return response(p, defaultId, count, projects.countByDefaultPersonaId(p.getId()));
+    }
+
+    private ChatPersonaResponse response(ChatPersona p, String defaultId, long count, long projectCount) {
         return new ChatPersonaResponse(p.getId(), p.getName(), p.getDescription(), p.getIcon(), p.getInstructions(),
-                p.getId().equals(defaultId), count, p.getCreatedAt(), p.getUpdatedAt());
+                p.getId().equals(defaultId), count, p.getCreatedAt(), p.getUpdatedAt(), projectCount);
     }
 
     private void validate(ChatPersonaRequest r) {

@@ -11,8 +11,9 @@ import {
     updateChatRoomPinned,
     updateChatRoomTitle,
 } from "../api/chatApi";
-import {createChatProject, deleteChatProject, favoriteChatProject, getChatProjects, moveChatRoom, updateChatProject} from "../api/chatProjectApi";
-import type {ChatProject, ChatProjectDraft} from "../types/chatProject";
+import {createChatProject, deleteChatProject, favoriteChatProject, getChatProjects, moveChatRoom, updateChatProject, saveProjectAiSettings} from "../api/chatProjectApi";
+import type {ChatProject, ChatProjectDraft, ChatProjectAiSettings} from "../types/chatProject";
+import type {ChatPersonaMode} from "../types/chatPersona";
 import {assignChatPersona} from "../api/chatPersonaApi";
 import {updateChatRoomModels} from "../api/chatRoomModelApi";
 import type {ChatRoomModelSelection} from "../types/chatRoomModel";
@@ -78,6 +79,8 @@ interface ChatStore {
     projectBusy: boolean;
     loadProjects: () => Promise<void>;
     saveProject: (draft: ChatProjectDraft, id?: string) => Promise<ChatProject>;
+    saveProjectAi: (id: string, draft: ChatProjectAiSettings) => Promise<ChatProjectAiSettings>;
+    clearDeletedProjectPersona: (id: string) => void;
     favoriteProject: (id: string, favorite: boolean) => Promise<void>;
     deleteProject: (id: string) => Promise<void>;
     moveRoom: (id: string, projectId: string | null) => Promise<void>;
@@ -92,7 +95,7 @@ interface ChatStore {
     personaUpdatingRoomId: string | null;
     modelUpdatingRoomId: string | null;
     updateRoomModels: (roomId: string, selection: ChatRoomModelSelection) => Promise<void>;
-    updateRoomPersona: (roomId: string, personaId: string | null) => Promise<void>;
+    updateRoomPersona: (roomId: string, personaId: string | null, mode?: ChatPersonaMode) => Promise<void>;
 
     generatingRoomId: string | null;
 
@@ -221,6 +224,8 @@ export const useChatStore = create<ChatStore>((
     openSearchResult: async (hit, signal) => {
         const initialRoom = get().rooms.find(room => room.id === hit.roomId);
         const initialProjectVersion = projectRevision;
+        const initialPersonaVersion = personaRevision;
+        const initialModelVersion = modelRevision;
         const [response, messages, files] = await Promise.all([
             getChatRoom(hit.roomId, signal),
             getChatRoomMessages(hit.roomId, signal),
@@ -247,6 +252,10 @@ export const useChatStore = create<ChatStore>((
             ...response,
             ...(currentRoom && (projectRoomRevisions.get(hit.roomId) ?? 0) > initialProjectVersion
                 ? {projectId: currentRoom.projectId} : {}),
+            ...(currentRoom && (personaRevisions.get(hit.roomId) ?? 0) > initialPersonaVersion
+                ? {personaId: currentRoom.personaId, personaMode: currentRoom.personaMode} : {}),
+            ...(currentRoom && (modelRevisions.get(hit.roomId) ?? 0) > initialModelVersion
+                ? {modelSelection: currentRoom.modelSelection} : {}),
             messages: preserveMessages ? currentRoom.messages : messages,
             files: preserveFiles ? currentRoom.files : files,
         };
@@ -302,6 +311,23 @@ export const useChatStore = create<ChatStore>((
             if (!id) get().setProjectExpanded(project.id, true);
             return project;
         } finally {set({projectBusy: false});}
+    },
+
+    saveProjectAi: async (id, draft) => {
+        if (get().projectBusy) throw new Error("프로젝트 처리 중입니다.");
+        set({projectBusy: true});
+        try {
+            const saved = await saveProjectAiSettings(id, draft);
+            projectRevision++;
+            set(state => ({projects: state.projects.map(p => p.id === id
+                ? {...p, defaultPersonaId: saved.defaultPersonaId, modelSelection: saved.modelSelection} : p)}));
+            return saved;
+        } finally {set({projectBusy: false});}
+    },
+
+    clearDeletedProjectPersona: (id) => {
+        projectRevision++;
+        set(state => ({projects: state.projects.map(p => p.defaultPersonaId === id ? {...p, defaultPersonaId: null} : p)}));
     },
 
     favoriteProject: async (id, favorite) => {
@@ -589,7 +615,7 @@ export const useChatStore = create<ChatStore>((
                             ? {title: existingRoom.title, titleState: existingRoom.titleState}
                             : {}),
                         ...(existingRoom && (personaRevisions.get(existingRoom.id) ?? 0) > revision
-                            ? {personaId: existingRoom.personaId} : {}),
+                            ? {personaId: existingRoom.personaId, personaMode: existingRoom.personaMode} : {}),
                         ...(existingRoom && (modelRevisions.get(existingRoom.id) ?? 0) > modelsRevision
                             ? {modelSelection: existingRoom.modelSelection} : {}),
                         ...(existingRoom && (projectRoomRevisions.get(existingRoom.id) ?? 0) > projectsRevision
@@ -1000,18 +1026,18 @@ export const useChatStore = create<ChatStore>((
         }
     },
 
-    updateRoomPersona: async (roomId, personaId) => {
+    updateRoomPersona: async (roomId, personaId, mode) => {
         const state = get();
         if (state.personaUpdatingRoomId || (state.isGenerating && state.generatingRoomId === roomId)) {
             throw new Error("현재 역할을 변경할 수 없습니다.");
         }
         set({personaUpdatingRoomId: roomId});
         try {
-            const response = await assignChatPersona(roomId, personaId);
+            const response = await assignChatPersona(roomId, personaId, mode);
             personaRevisions.set(roomId, ++personaRevision);
             set(current => ({
                 rooms: current.rooms.map(room => room.id === roomId
-                    ? {...room, personaId: response.personaId ?? null}
+                    ? {...room, personaId: response.personaId ?? null, personaMode: response.personaMode ?? mode}
                     : room),
             }));
         } finally {

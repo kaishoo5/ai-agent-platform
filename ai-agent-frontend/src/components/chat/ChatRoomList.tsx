@@ -1,6 +1,8 @@
 import {useEffect, useState} from "react";
 import {useNavigate} from "react-router-dom";
 import {useChatStore} from "../../store/chatStore";
+import ChatProjectAiDialog from "./ChatProjectAiDialog";
+import type {ChatProject} from "../../types/chatProject";
 import ChatProjectDialog, {type ProjectDialogMode} from "./ChatProjectDialog";
 import type {ChatRoom} from "../../types/chat";
 
@@ -14,6 +16,7 @@ function ChatRoomList({
                           onOpenSearch,
                       }: ChatRoomListProps) {
     const navigate = useNavigate();
+    const [aiProject, setAiProject] = useState<ChatProject | null>(null);
     const [projectDialog, setProjectDialog] = useState<ProjectDialogMode | null>(null);
     const [projectMenu, setProjectMenu] = useState<string | null>(null);
     const [projectError, setProjectError] = useState("");
@@ -543,6 +546,7 @@ function ChatRoomList({
                                         .catch(() => setProjectError("즐겨찾기를 변경하지 못했습니다."));
                                 }}>{project.favorite ? "즐겨찾기 해제" : "즐겨찾기"}</button>
                                 <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setProjectDialog({kind: "edit", project});}}>수정</button>
+                                <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setAiProject(project);}}>AI 설정</button>
                                 <button type="button" disabled={projectBusy} onClick={() => {setProjectMenu(null);setProjectDialog({kind: "delete", project});}}>삭제</button>
                             </div>}
                             {open && <div className="chat-project-rooms">
@@ -571,6 +575,7 @@ function ChatRoomList({
                     </>
                 )}
             </div>
+            {aiProject && <ChatProjectAiDialog project={aiProject} onClose={() => setAiProject(null)}/>}
             {projectDialog && <ChatProjectDialog mode={projectDialog} onClose={() => setProjectDialog(null)}/>}
         </section>
     );

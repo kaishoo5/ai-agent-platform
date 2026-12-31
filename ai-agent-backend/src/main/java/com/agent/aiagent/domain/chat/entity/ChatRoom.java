@@ -45,6 +45,19 @@ public class ChatRoom {
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "PERSONA_MODE", length = 16)
+    private PersonaMode personaMode;
+
+    public enum PersonaMode { INHERIT, DIRECT, NONE }
+
+    // Legacy rows have NULL mode; a previously null role remains explicitly none.
+    public PersonaMode effectivePersonaMode() {
+        if (personaMode != null) return personaMode;
+        return personaId == null ? PersonaMode.NONE : PersonaMode.DIRECT;
+    }
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "TEXT_PROVIDER", length = 16)
     private ModelProviderType textProvider;
 
@@ -117,6 +130,12 @@ public class ChatRoom {
 
     public void updatePersona(String personaId) {
         this.personaId = personaId;
+        this.personaMode = personaId == null ? PersonaMode.NONE : PersonaMode.DIRECT;
+    }
+
+    public void inheritPersona() {
+        this.personaId = null;
+        this.personaMode = PersonaMode.INHERIT;
     }
 
     public ChatRoomModelSelection modelSelection() {

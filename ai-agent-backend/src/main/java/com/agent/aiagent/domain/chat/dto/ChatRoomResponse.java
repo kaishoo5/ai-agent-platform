@@ -13,7 +13,8 @@ public record ChatRoomResponse(
         String titleState,
         String personaId,
         ChatRoomModelSelection modelSelection,
-        String projectId
+        String projectId,
+        ChatRoom.PersonaMode personaMode
 ) {
 
     public static ChatRoomResponse from(ChatRoom chatRoom) {
@@ -26,7 +27,8 @@ public record ChatRoomResponse(
                 chatRoom.getTitleState(),
                 chatRoom.getPersonaId(),
                 chatRoom.modelSelection(),
-                chatRoom.getProjectId()
+                chatRoom.getProjectId(),
+                chatRoom.effectivePersonaMode()
         );
     }
 }
