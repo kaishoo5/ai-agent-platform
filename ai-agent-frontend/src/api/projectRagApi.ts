@@ -16,5 +16,5 @@ const path = (roomId: string) => `/api/chat/rooms/${encodeURIComponent(roomId)}/
 export const getProjectRag = async (roomId: string, signal?: AbortSignal) =>
     (await api.get<ProjectRagState>(path(roomId), {signal})).data;
 
-export const updateProjectRag = async (roomId: string, projectId: string, enabled: boolean, consentMode: RagConsentMode) =>
-    (await api.patch<ChatRoomResponse>(path(roomId), {projectId, enabled, consentMode})).data;
+export const updateProjectRag = async (roomId: string, projectId: string, settings: {enabled?: boolean; consentMode?: RagConsentMode}) =>
+    (await api.patch<ChatRoomResponse>(path(roomId), {projectId, ...settings})).data;

@@ -38,7 +38,7 @@ public class ProjectRagSettingsService {
     }
 
     public ChatRoomResponse update(String roomId, Request request) {
-        if (request == null || request.enabled() == null || (request.externalConsent() == null && request.consentMode() == null)) {
+        if (request == null || (request.enabled() == null && request.externalConsent() == null && request.consentMode() == null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "검색 설정을 확인해 주세요.");
         }
         return personas.projectMutation(() -> tx.execute(status -> {
@@ -47,8 +47,10 @@ public class ProjectRagSettingsService {
             if (room.getProjectId() == null || !room.getProjectId().equals(request.projectId())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "현재 프로젝트가 변경되었습니다.");
             }
-            room.updateProjectRag(request.enabled(), request.consentMode() != null ? request.consentMode()
-                    : Boolean.TRUE.equals(request.externalConsent()) ? RagConsentMode.ALLOW : RagConsentMode.DENY);
+            RagConsentMode mode = request.consentMode() != null ? request.consentMode()
+                    : request.externalConsent() == null ? room.ragConsentMode()
+                    : Boolean.TRUE.equals(request.externalConsent()) ? RagConsentMode.ALLOW : RagConsentMode.DENY;
+            room.updateProjectRag(request.enabled() == null ? room.projectRagEnabled() : request.enabled(), mode);
             return ChatRoomResponse.from(room);
         }));
     }

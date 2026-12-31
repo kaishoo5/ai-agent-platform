@@ -78,7 +78,10 @@ export default function ChatProjectAiDialog({project, onClose}: {project: ChatPr
         setBusy(true);
         pending.current = true;
         try {
-            await useChatStore.getState().saveProjectAi(project.id, draft);
+            await useChatStore.getState().saveProjectAi(project.id, {
+                ...draft,
+                ragExternalConsent: Boolean(draft.ragExternalConsent) === originalConsent ? undefined : draft.ragExternalConsent,
+            });
             onClose();
         } catch (failure) {
             const message = axios.isAxiosError(failure) ? failure.response?.data?.message : null;

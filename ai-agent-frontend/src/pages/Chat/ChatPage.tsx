@@ -44,7 +44,7 @@ function ChatPage() {
 
     return (
         <div className="chat-page">
-            <header className="chat-header">
+            <header className={project ? "chat-header project-chat-header" : "chat-header"}>
                 <div className="chat-header-title">
                     <strong>
                         {activeRoom?.title || "New conversation"}

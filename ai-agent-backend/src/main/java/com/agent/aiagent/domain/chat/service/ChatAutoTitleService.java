@@ -82,7 +82,7 @@ public class ChatAutoTitleService {
                 : memorySnapshot == null ? null : memorySnapshot.projectId();
         boolean privateContext = projectId != null || request.usedProjectRag() || request.usedProjectMemory();
         boolean questionOnly = privateContext || request.isToolUsed();
-        boolean sensitive = ProjectMemoryService.sensitive(question) || ProjectMemoryIntent.explicitSave(question)
+        boolean sensitive = (privateContext && projectId == null) || ProjectMemoryService.sensitive(question) || ProjectMemoryIntent.explicitSave(question)
                 || question.contains("```");
         // Never capture project/tool-derived answers in the asynchronous title task at all.
         ReplySnapshot snapshot = new ReplySnapshot(roomId, sensitive ? "" : limit(question, 800),

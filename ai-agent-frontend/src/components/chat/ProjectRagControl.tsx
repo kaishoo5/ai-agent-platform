@@ -20,14 +20,15 @@ export default function ProjectRagControl({roomId, projectId, fileCount, blocked
         return () => controller.abort();
     }, [roomId, projectId, fileCount, revision, projectConsent]);
 
-    async function save(enabled: boolean, consentMode: RagConsentMode) {
+    async function save(settings: {enabled?: boolean; consentMode?: RagConsentMode}) {
         if (pending.current || blocked || !state) return;
         pending.current = true;
         setBusy(true);
         setError("");
         try {
-            const saved = await updateProjectRag(roomId, projectId, enabled, consentMode);
-            setState({...state, enabled, consentMode, externalConsent: saved.projectRagConsent ?? false});
+            const saved = await updateProjectRag(roomId, projectId, settings);
+            setState({...state, enabled: saved.projectRagEnabled ?? state.enabled,
+                consentMode: settings.consentMode ?? state.consentMode, externalConsent: saved.projectRagConsent ?? false});
             setRevision(r => r + 1);
         } catch {
             setError("설정을 저장하지 못했습니다. 채팅방 소속과 응답 상태를 확인해 주세요.");
@@ -38,7 +39,7 @@ export default function ProjectRagControl({roomId, projectId, fileCount, blocked
     return <div className="project-rag-controls">
         <label title="기존 채팅방 첨부파일 검색과 독립적으로 동작합니다.">
             <input type="checkbox" checked={state?.enabled ?? false} disabled={!state || busy || blocked}
-                onChange={event => void save(event.target.checked, state?.consentMode ?? "INHERIT")}/>
+                onChange={event => void save({enabled: event.target.checked})}/>
             프로젝트 파일 참고 {state?.enabled ? "ON" : state ? "OFF" : "…"}
         </label>
         <span>{state ? `검색 가능 ${state.searchableFiles}개` : "설정 확인 중"}</span>
@@ -51,7 +52,7 @@ export default function ProjectRagControl({roomId, projectId, fileCount, blocked
                     const mode = event.target.value as RagConsentMode;
                     const allows = mode === "ALLOW" || (mode === "INHERIT" && state.projectExternalConsent);
                     if (allows && mode !== state.consentMode && !window.confirm("이 채팅방에서 Gemini 등 외부 AI 모델 및 외부 재순위 모델로 관련 프로젝트 파일 원문과 검색 후보를 전송할 수 있습니다. 비용이 발생할 수 있습니다. 동의하시겠습니까?")) return;
-                    void save(state.enabled, mode);
+                    void save({consentMode: mode});
                 }}>
                 <option value="INHERIT">프로젝트 상속 ({state?.projectExternalConsent ? "ON" : "OFF"})</option>
                 <option value="ALLOW">개별 허용</option>

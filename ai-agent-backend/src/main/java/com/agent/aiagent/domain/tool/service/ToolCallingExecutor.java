@@ -508,9 +508,6 @@ public class ToolCallingExecutor {
                     );
                 }
 
-                if (!response.completedNormally()) {
-                    request.suppressAutoTitle();
-                }
                 return chatStreamingExecutor
                         .executeCompletedResponse(
                                 emitter,
@@ -560,7 +557,9 @@ public class ToolCallingExecutor {
                             request.getRoomId(),
                             documentFileIds,
                             decision.selectedPresetId(),
-                            projectScope, request.getProjectMemorySnapshot(), originalQuestion
+                            projectScope, null,
+                            response.toolCalls().stream().anyMatch(call -> ATTACHMENT_SEARCH_TOOL_NAME.equals(call.name()))
+                                    ? originalQuestion : null
                     );
 
             request.markToolUsed();

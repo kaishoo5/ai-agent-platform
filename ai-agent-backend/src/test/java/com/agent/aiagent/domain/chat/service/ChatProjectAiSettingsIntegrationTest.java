@@ -95,6 +95,9 @@ class ChatProjectAiSettingsIntegrationTest {
             assertThat(ragSettings.get(inherited).externalConsent()).isTrue();
             assertThat(ragSettings.get(denied).externalConsent()).isFalse();
             assertThat(ragSettings.get(denied).enabled()).isFalse();
+            ragSettings.update(denied, new ProjectRagSettingsService.Request(true, null, a, null));
+            assertThat(ragSettings.get(denied).consentMode()).isEqualTo(ChatRoom.RagConsentMode.DENY);
+            ragSettings.update(denied, new ProjectRagSettingsService.Request(false, null, a, null));
             String newRoom = chatRooms.createRoom(new ChatRoomCreateRequest("new", a)).id();
             ids.add(newRoom);
             assertThat(chatRooms.getRoom(newRoom).projectRagConsent()).isTrue();
