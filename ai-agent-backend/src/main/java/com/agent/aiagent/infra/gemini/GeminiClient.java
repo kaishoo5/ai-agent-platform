@@ -219,7 +219,7 @@ public class GeminiClient {
 
             UsageRecorder.Call usage = usageRecorder.begin("GEMINI", selectedModel,
                     ctx.getOrDefault(UsageContext.REACTOR_KEY, captured),
-                    messages.stream().anyMatch(m -> m.getImages() != null && !m.getImages().isEmpty()), true);
+                    containsMedia(requestBody), true, UsageBudgetEstimate.gemini(requestBody, containsMedia(requestBody)));
             log.info("Gemini 스트리밍 API 호출 시작. model={}, toolsEnabled={}",
                     selectedModel, requestBody.containsKey("tools"));
 
@@ -232,8 +232,11 @@ public class GeminiClient {
                     .retrieve()
                     .onStatus(
                             http -> http.isError(),
-                            response -> response.releaseBody().thenReturn(
-                                    ChatModelFailure.http(ModelProviderType.GEMINI, response.statusCode().value()))
+                            response -> {
+                                usage.geminiHttpError(response.statusCode().value());
+                                return response.releaseBody().thenReturn(
+                                        ChatModelFailure.http(ModelProviderType.GEMINI, response.statusCode().value()));
+                            }
                     )
                     .bodyToFlux(new ParameterizedTypeReference<ServerSentEvent<String>>() {})
                     .mapNotNull(event -> {
@@ -245,6 +248,9 @@ public class GeminiClient {
                     })
                     .timeout(REQUEST_TIMEOUT)
                     .doOnNext(usage::gemini)
+                    .doOnComplete(() -> usage.finish(reactor.core.publisher.SignalType.ON_COMPLETE))
+                    .doOnError(error -> usage.finish(reactor.core.publisher.SignalType.ON_ERROR))
+                    .doOnCancel(() -> usage.finish(reactor.core.publisher.SignalType.CANCEL))
                     .doFinally(usage::finish)
                     .doOnComplete(() -> log.info("Gemini 스트리밍 API 완료. model={}", selectedModel))
                     .doOnError(error -> log.warn("Gemini 스트리밍 API 오류. model={}, type={}", selectedModel, error.getClass().getSimpleName()));
@@ -553,7 +559,7 @@ public class GeminiClient {
                 selectedModel, requestBody.containsKey("tools"));
 
         UsageRecorder.Call call = usageRecorder.begin("GEMINI", selectedModel, context,
-                containsMedia(requestBody), false);
+                containsMedia(requestBody), false, UsageBudgetEstimate.gemini(requestBody, containsMedia(requestBody)));
         String status = "FAILED";
         try {
             String responseBody = webClient.post()
@@ -565,16 +571,19 @@ public class GeminiClient {
                     .retrieve()
                     .onStatus(
                             http -> http.isError(),
-                            response -> response.bodyToMono(String.class)
+                            response -> {
+                                int httpStatus = response.statusCode().value();
+                                call.geminiHttpError(httpStatus);
+                                return response.bodyToMono(String.class)
                                     .defaultIfEmpty("")
                                     .flatMap(body -> {
-                                        int httpStatus = response.statusCode().value();
                                         if (httpStatus == 429) {
                                             return Mono.error(new GeminiRateLimitException(
                                                     body, parseRetryDelaySeconds(body)));
                                         }
                                         return Mono.error(ChatModelFailure.http(ModelProviderType.GEMINI, httpStatus));
-                                    })
+                                    });
+                            }
                     )
                     .bodyToMono(String.class)
                     .timeout(timeout)

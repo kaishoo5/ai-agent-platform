@@ -3,6 +3,7 @@ import {Link} from "react-router-dom";
 import {deleteUsagePrice, getUsageDashboard, getUsagePrices, saveUsageFx, saveUsagePrice} from "../../api/aiUsageApi";
 import type {UsageDashboard, UsageFilter, UsageGroup, UsagePrice, UsageSummary} from "../../types/aiUsage";
 import "../../styles/aiUsage.css";
+import AiUsageBudgetPanel from "./AiUsageBudgetPanel";
 
 const purposes: Record<string, string> = {
     CHAT: "일반 채팅", VISION: "Vision", TOOL_CALLING: "Tool Calling", AUTO_TITLE: "채팅 제목",
@@ -11,7 +12,7 @@ const purposes: Record<string, string> = {
 };
 
 const costNotes: Record<string, string> = {
-    LOCAL_NO_API_COST: "로컬 API 비용 없음", NO_PRICE: "단가 미등록", INCOMPLETE_CALL: "미완료 호출",
+    LOCAL_NO_API_COST: "로컬 API 비용 없음", GEMINI_CONFIRMED_NONBILLABLE: "Gemini 확인된 비과금 응답", NO_PRICE: "단가 미등록", INCOMPLETE_CALL: "미완료 호출",
     UNSUPPORTED_BILLING: "지원하지 않는 과금 유형", MISSING_TOKENS: "토큰 정보 누락",
     CACHE_PRICE_MISSING: "캐시 단가/정보 누락", NO_CACHE_DISCOUNT_REPORTED: "캐시 미보고 · 할인 미적용",
     STANDARD_ESTIMATE: "표준 단가 예상 비용",
@@ -193,6 +194,7 @@ export default function AiUsagePage() {
         <section className="settings-page usage-page">
             <header className="settings-header"><div><h2>AI 사용량</h2><p>실제 모델 API 호출별 사용량 · 예상 비용(USD) · Asia/Seoul 기준</p></div>
                 <Link to="/settings" className="settings-refresh-button">Settings ←</Link></header>
+            <AiUsageBudgetPanel fx={fx}/>
             <div className="usage-warning">예상 비용은 표준 유료 단가 기반으로 실제 청구액과 다릅니다. 무료 구간·세금·저장 비용은 제외하며, 로컬 Ollama는 API 비용만 $0입니다. * 일부 호출의 토큰/비용이 미집계 또는 미산정된 합계입니다.</div>
             <section className="usage-panel">
                 <div className="usage-buttons">

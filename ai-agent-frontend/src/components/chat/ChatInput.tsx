@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import {cancelChatFileAnalysis, getChatFiles, streamFileAnalysisProgress, uploadChatFile,} from "../../api/chatApi";
-import {streamChat, ChatModelStreamError} from "../../services/chatStreamService";
+import {streamChat, ChatModelStreamError, ChatBudgetBlockedError} from "../../services/chatStreamService";
 import {useChatStore} from "../../store/chatStore";
 import type {ChatMessage} from "../../types/chat";
 import ChatVideoPlayer from "./ChatVideoPlayer";
@@ -971,6 +971,7 @@ function ChatInput() {
             abortController,
         );
 
+        let analysisCompleted = false;
         try {
             const uploadedFiles =
                 await Promise.all(
@@ -1017,6 +1018,7 @@ function ChatInput() {
             }
 
             activeAnalysisFileIdsRef.current = [];
+            analysisCompleted = true;
 
             let watchTitle = false;
             await streamChat(
@@ -1134,6 +1136,24 @@ function ChatInput() {
             clearMessageExecutionSteps(
                 assistantMessage.id,
             );
+
+            const budgetBlocked = error instanceof ChatBudgetBlockedError
+                || (error instanceof Error && error.message.startsWith("AI 비용 한도 차단:"));
+            if (budgetBlocked && error instanceof Error) {
+                if (useChatStore.getState().activeRoomId === targetRoomId) {
+                    setInput(current => current || input);
+                    setFileError(error.message);
+                    if (analysisCompleted && filesToUpload.length > 0) {
+                        try {
+                            const attached = await getChatFiles(targetRoomId);
+                            useChatStore.getState().replaceFiles(targetRoomId, attached);
+                            if (useChatStore.getState().activeRoomId === targetRoomId) setSelectedFiles([]);
+                        } catch { /* retain local selections if server attachment refresh fails */ }
+                    }
+                }
+                updateMessageContent(targetRoomId, assistantMessage.id, error.message);
+                return;
+            }
 
             console.error(
                 "파일 업로드 또는 AI 응답 생성 중 오류가 발생했습니다.",

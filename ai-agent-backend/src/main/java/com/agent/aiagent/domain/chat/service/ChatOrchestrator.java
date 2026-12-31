@@ -6,6 +6,7 @@ import com.agent.aiagent.domain.chat.model.ChatExecutionContext;
 import com.agent.aiagent.domain.tool.service.ToolCallingExecutor;
 import com.agent.aiagent.settings.service.ChatPersonaService;
 import com.agent.aiagent.provider.chat.ChatModelFailure;
+import com.agent.aiagent.domain.usage.BudgetBlockedException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
@@ -171,7 +172,7 @@ public class ChatOrchestrator {
             lease.close();
             if (exception instanceof ChatModelFailure failure) {
                 try {
-                    emitter.send(SseEmitter.event().name("model_error")
+                    emitter.send(SseEmitter.event().name(failure instanceof BudgetBlockedException ? "budget_blocked" : "model_error")
                             .data(objectMapper.writeValueAsString(failure.getMessage())));
                     emitter.complete();
                 } catch (Exception disconnected) {

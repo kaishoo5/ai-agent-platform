@@ -1,5 +1,6 @@
 import {useEffect} from "react";
 
+import ChatBudgetBanner from "../../components/chat/ChatBudgetBanner";
 import ChatRoomModelSelector from "../../components/chat/ChatRoomModelSelector";
 import ChatPersonaSelector from "../../components/chat/ChatPersonaSelector";
 import ChatInput from "../../components/chat/ChatInput";
@@ -68,6 +69,7 @@ function ChatPage() {
                 </div>
             </header>
 
+            <ChatBudgetBanner generating={isGenerating}/>
             <ChatMessageList />
 
             <ChatInput />

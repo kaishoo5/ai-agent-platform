@@ -114,7 +114,7 @@ public class UsagePricingService {
     public static Estimate estimate(String provider, String model, Price price, UsageMetrics m, boolean mediaInput, String status) {
         if ("OLLAMA".equals(provider)) {
             // Explicit cloud tags cannot be treated as free local inference.
-            if (model.endsWith(":cloud") || model.endsWith("-cloud")) return new Estimate(null, "UNSUPPORTED_BILLING");
+            if (UsageBudgetEstimate.paid(provider, model)) return new Estimate(null, "UNSUPPORTED_BILLING");
             return new Estimate(BigDecimal.ZERO, "LOCAL_NO_API_COST");
         }
         if (price == null) return new Estimate(null, "NO_PRICE");

@@ -73,6 +73,16 @@ class ChatAutoTitleServiceTest {
     }
 
     @Test
+    void budgetDeniedTitleUsesQuestionFallbackWithoutFailingCompletedReply() {
+        when(provider.chatOnce(any())).thenThrow(new com.agent.aiagent.domain.usage.BudgetBlockedException("budget fixture"));
+        service.afterReply(request, "이미 완료된 답변");
+        assertThat(tasks).hasSize(1);
+        tasks.getFirst().run();
+        verify(rooms).finishAutoTitle("room", "Redis 연결 오류 해결");
+        verify(provider).chatOnce(any());
+    }
+
+    @Test
     void emptyFailedAndRegeneratedRepliesAreNotScheduled() {
         service.afterReply(request, "");
         when(request.isAutoTitleSuppressed()).thenReturn(true);
