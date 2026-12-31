@@ -36,7 +36,7 @@ public class ProjectMemoryService {
     private static final int MAX_SELECTED = 5;
     private static final int MAX_PROMPT_CHARS = 3500;
     private static final Pattern SENSITIVE = Pattern.compile(
-            "(?i)(api[ _-]*key|password|passwd|bearer\\s|access[ _-]*token|refresh[ _-]*token|secret[ _-]*key|비밀번호|비번|인증키|액세스 토큰|주민등록번호|gh[pousr]_[a-z0-9]{12,}|github_pat_[a-z0-9_]{12,}|xox[baprs]-[a-z0-9-]{10,}|AIza[a-z0-9_-]{20,}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|(?<!\\d)01[016789][- ]?\\d{3,4}[- ]?\\d{4}(?!\\d)|(?<!\\d)\\d{6}-[1-4]\\d{6}(?!\\d)|sk-[a-z0-9]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[a-zA-Z0-9_-]{10,}\\.)");
+            "(?i)(api[ _-]*key|password|passwd|bearer\\s|access[ _-]*token|refresh[ _-]*token|secret[ _-]*key|비밀번호|비번|인증키|액세스 토큰|주민등록번호|계좌번호|카드번호|여권번호|연락처|생년월일|자택 주소|내 이름|실명|gh[pousr]_[a-z0-9]{12,}|github_pat_[a-z0-9_]{12,}|xox[baprs]-[a-z0-9-]{10,}|AIza[a-z0-9_-]{20,}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|(?<!\\d)01[016789][- ]?\\d{3,4}[- ]?\\d{4}(?!\\d)|(?<!\\d)\\d{6}-[1-4]\\d{6}(?!\\d)|sk-[a-z0-9]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[a-zA-Z0-9_-]{10,}\\.)");
     private final ChatProjectRepository projects;
     private final ChatRoomRepository rooms;
     private final com.agent.aiagent.domain.chat.repository.ChatMessageRepository chatMessages;

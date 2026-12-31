@@ -36,6 +36,7 @@ class ProjectMemoryIntegrationTest {
     @Autowired AgentMemorySettingsService globalSettings;
     @Autowired ProjectMemoryReferenceService references;
     @Autowired ConversationSummaryService history;
+    @Autowired ChatRoomService roomService;
     @Autowired ObjectMapper mapper;
     @MockitoBean OllamaClient ollama;
     @MockitoBean(name = "routingChatModelProvider") ChatModelProvider model;
@@ -235,6 +236,23 @@ class ProjectMemoryIntegrationTest {
         projects.move(room, a);
         service.delete(a, item.id());
         assertThat(references.resolve(room, reply.getId()).getFirst().available()).isFalse();
+    }
+
+    @Test
+    void editedQuestionCannotBeSavedAsAnOldAutomaticMemory() {
+        String a = project(), room = room(a);
+        changeSettings(a, true, true, false);
+        String original = "백엔드는 Java 21을 사용한다.";
+        String corrected = "백엔드는 Java 25를 사용한다.";
+        var user = messages.saveAndFlush(new ChatMessage(rooms.findById(room).orElseThrow(), "user", original));
+        var admitted = snapshot(room);
+        roomService.editUserMessage(room, user.getId(), new com.agent.aiagent.domain.chat.dto.ChatMessageEditRequest(corrected));
+        when(model.chatOnce(any())).thenReturn(new ChatModelResponse(
+                "[{\"category\":\"TECH_STACK\",\"topic\":\"Java 버전\",\"content\":\"Java 21을 사용한다\"}]", true, List.of()));
+        service.autoExtract(admitted, original, "확인했습니다.", user.getId());
+        assertThat(service.state(a).count()).isZero();
+        assertThat(messages.findById(user.getId()).orElseThrow().getContent()).isEqualTo(corrected);
+        assertThat(messages.findById(user.getId()).orElseThrow().getSourceResult()).isNull();
     }
 
     @Test
