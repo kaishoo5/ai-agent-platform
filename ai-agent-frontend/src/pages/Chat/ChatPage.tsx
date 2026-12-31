@@ -51,8 +51,8 @@ function ChatPage() {
                 </div>
 
                 {activeRoom && <div className="chat-header-model-controls">
-                    <ChatPersonaSelector key={activeRoom.id} roomId={activeRoom.id} personaId={activeRoom.personaId}/>
-                    <ChatRoomModelSelector key={activeRoom.id} roomId={activeRoom.id} selection={activeRoom.modelSelection}/>
+                    <ChatPersonaSelector key={`persona-${activeRoom.id}`} roomId={activeRoom.id} personaId={activeRoom.personaId}/>
+                    <ChatRoomModelSelector key={`model-${activeRoom.id}`} roomId={activeRoom.id} selection={activeRoom.modelSelection}/>
                 </div>}
 
                 <div className="chat-header-status">

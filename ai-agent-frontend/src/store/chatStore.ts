@@ -258,7 +258,10 @@ export const useChatStore = create<ChatStore>((
             activeRoomId: room.id,
             searchTarget: hit.messageId ? {roomId: room.id, messageId: hit.messageId, token: ++searchToken} : null,
         });
-        if (room.projectId) get().setProjectExpanded(room.projectId, true);
+        if (room.projectId) {
+            get().setProjectExpanded(room.projectId, true);
+            if (!get().projects.some(p => p.id === room.projectId)) void get().loadProjects();
+        }
         localStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, room.id);
         return true;
     },

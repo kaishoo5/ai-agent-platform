@@ -15,8 +15,15 @@
     background: transparent;
     border: 0;
     cursor: pointer;
+    font-size: 13px;
     padding: 6px;
     border-radius: 5px;
+}
+.chat-project-list > button {
+    text-align: left;
+    margin: 8px 10px 2px;
+    border: 1px solid var(--theme-border);
+    background: var(--theme-input);
 }
 .chat-project-row button:hover, .chat-project-list > button:hover {
     background: var(--theme-surface-hover);

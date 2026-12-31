@@ -158,6 +158,39 @@ class ChatProjectIntegrationTest {
         }
     }
 
+    @Test
+    void concurrentMoveAndDeleteAndRestrictiveForeignKey() throws Exception {
+        var project = projects.create(request("ProjectFixture-" + UUID.randomUUID(), false));
+        String room = chatRooms.createRoom(new ChatRoomCreateRequest("fixture", project.id())).id();
+        try {
+            // Verify the database itself refuses deleting a linked project.
+            assertThatThrownBy(() -> projectRepository.deleteById(project.id()))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+            assertThat(chatRooms.getRoom(room).projectId()).isEqualTo(project.id());
+            projects.move(room, null);
+            var start = new CountDownLatch(1);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                Future<?> move = pool.submit(() -> {
+                    start.await();
+                    try {projects.move(room, project.id());}
+                    catch (ResponseStatusException denied) {
+                        assertThat(denied.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+                    }
+                    return null;
+                });
+                Future<?> delete = pool.submit(() -> {start.await(); projects.delete(project.id()); return null;});
+                start.countDown();
+                move.get(15, TimeUnit.SECONDS);
+                delete.get(15, TimeUnit.SECONDS);
+            }
+            assertThat(projectRepository.existsById(project.id())).isFalse();
+            assertThat(chatRooms.getRoom(room).projectId()).isNull();
+        } finally {
+            rooms.deleteById(room);
+            if (projectRepository.existsById(project.id())) projects.delete(project.id());
+        }
+    }
+
     private static void assertStatus(HttpStatus status, Runnable task) {
         assertThatThrownBy(task::run).isInstanceOfSatisfying(ResponseStatusException.class,
                 error -> assertThat(error.getStatusCode()).isEqualTo(status));
